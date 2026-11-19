@@ -1,0 +1,311 @@
+// All the database questions live here. Values chosen in the dropdowns are
+// always passed as "?" placeholders, never glued into the SQL text, which
+// keeps the app safe from SQL injection.
+const config = require('./config');
+
+const { yearTables, columns, listColumns } = config;
+const maxRows = Number(config.maxRows) || 1000;
+// The dropdown filters, from the top of the filter panel downwards. Each dropdown only
+// lists values that fit the dropdowns above it. (The PO expiry date is not a dropdown: it is
+// a "from - to" date range, handled separately below.)
+const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer'];
+
+// Wraps a table/column name in backticks so MySQL reads it as a name.
+function q(name) {
+  return '`' + String(name).replace(/`/g, '``') + '`';
+}
+
+// Every year lives in its own MySQL table, so we stack them into one combined
+// "virtual table" with UNION ALL and add a "year" column to each. For three
+// years it looks like:
+//   SELECT '2025-26' AS `year`, `aca_ref_no`, ... FROM `backlog_2025_26`
+//   UNION ALL SELECT '2024-25' AS `year`, `aca_ref_no`, ... FROM `backlog_2024_25`
+function combinedSource() {
+  const names = [...Object.values(columns), config.statusColumn, ...listColumns.map((c) => c.column)];
+  const cols = [...new Set(names)].filter((n) => n !== columns.year).map(q).join(', ');
+  const selects = yearTables.map((t) => {
+    const label = "'" + String(t.year).replace(/'/g, "''") + "'";
+    return `SELECT ${label} AS ${q(columns.year)}, ${cols} FROM ${q(t.table)}`;
+  });
+  return '(' + selects.join(' UNION ALL ') + ') AS combined';
+}
+
+// Builds the conditions for the dropdowns that have something ticked.
+// Each filter is a LIST of chosen values, e.g. year: ['2025-26', '2026-27'],
+// which becomes: TRIM(`year`) IN (?, ?). An empty list means "no filter".
+// "keys" says which dropdowns to look at (default: all of them).
+// "withExpiry" adds the PO expiry date range, if one was chosen.
+// TRIM removes stray spaces, e.g. 'GAJENDRA ' becomes 'GAJENDRA'.
+function buildWhere(filters, keys = FILTER_KEYS, withExpiry = true) {
+  const parts = [];
+  const params = [];
+  for (const key of keys) {
+    const values = filters[key];
+    if (!values || values.length === 0) continue;
+    const marks = values.map(() => '?').join(', ');
+    parts.push(`TRIM(${q(columns[key])}) IN (${marks})`);
+    params.push(...values);
+  }
+  // PO expiry date range: from (on or after) and to (on or before).
+  // DATE() ignores any time part, so the "to" day is included fully.
+  if (withExpiry) {
+    const col = q(columns.expiry);
+    if (filters.expiryFrom) { parts.push(`DATE(${col}) >= ?`); params.push(filters.expiryFrom); }
+    if (filters.expiryTo) { parts.push(`DATE(${col}) <= ?`); params.push(filters.expiryTo); }
+  }
+  return { parts, params };
+}
+
+// Dropdown options: the distinct values found in the database.
+// They narrow from the top down: Year only lists years of the ticked ACA Ref Nos, Incharge fits
+// the ticked ACA Ref No and Year, and Customer fits everything above it. The PO expiry
+// date range (the last filter) narrows all of the lists.
+async function getOptions(pool, filters) {
+  const result = {};
+  await Promise.all(
+    FILTER_KEYS.map(async (key) => {
+      const col = q(columns[key]);
+      const earlier = FILTER_KEYS.slice(0, FILTER_KEYS.indexOf(key)); // dropdowns above this one
+      const { parts, params } = buildWhere(filters, earlier, true);
+      parts.push(`${col} IS NOT NULL`, `TRIM(${col}) <> ''`);
+      const direction = key === 'year' ? 'DESC' : 'ASC'; // newest year first
+      const sql =
+        `SELECT DISTINCT TRIM(${col}) AS option_value FROM ${combinedSource()} ` +
+        `WHERE ${parts.join(' AND ')} ORDER BY option_value ${direction}`;
+      const [rows] = await pool.query(sql, params);
+      result[key] = rows.map((r) => String(r.option_value));
+    })
+  );
+  return result;
+}
+
+// Status text sometimes has a date typed into it ("MySE 30/08/2022",
+// "MySE-25/10/2022"). To keep the chart tidy we remove the date (and the word
+// "Date" and any leftover dash/colon) so those all count as one bar: "MySE".
+function cleanStatus(text) {
+  const cleaned = String(text)
+    .replace(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/g, ' ')
+    .replace(/\bdate\b/gi, ' ')
+    .replace(/[\s\-:,.]+$/g, '')
+    .replace(/^[\s\-:,.]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || String(text).trim();
+}
+
+function groupStatuses(rows) {
+  const groups = new Map(); // lower-case name -> { status, n }
+  rows.forEach((r) => {
+    const name = cleanStatus(r.status);
+    const key = name.toLowerCase();
+    const g = groups.get(key) || { status: name, n: 0 };
+    g.n += Number(r.n);
+    groups.set(key, g);
+  });
+  return [...groups.values()].sort((a, b) => b.n - a.n);
+}
+
+// The rows for the main table, filtered by everything chosen, plus how many
+// projects match in total and the sum of the total column (for the Total row).
+async function getProjects(pool, filters, rowLimit = maxRows) {
+  const { parts, params } = buildWhere(filters);
+  const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
+  const wanted = new Set([columns.year, columns.acaRef, columns.expiry, columns.customer, config.statusColumn, ...listColumns.map((c) => c.column)]);
+  const cols = [...wanted].map(q).join(', ');
+  const source = combinedSource();
+  const rowsSql =
+    `SELECT ${cols} FROM ${source} ${where} ` +
+    `ORDER BY ${q(columns.year)} DESC, ${q(columns.acaRef)} ASC LIMIT ${Number(rowLimit) || maxRows}`;
+  const sumSql =
+    `SELECT COUNT(*) AS n, SUM(${q(config.totalColumn)}) AS total FROM ${source} ${where}`;
+  // Number of projects per status (empty / NULL status counts as "Not set").
+  const stCol = q(config.statusColumn);
+  const statusSql =
+    `SELECT COALESCE(NULLIF(TRIM(${stCol}), ''), 'Not set') AS status, COUNT(*) AS n ` +
+    `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${stCol}), ''), 'Not set') ORDER BY n DESC`;
+  const [[rows], [sums], [statuses]] = await Promise.all([
+    pool.query(rowsSql, params),
+    pool.query(sumSql, params),
+    pool.query(statusSql, params),
+  ]);
+  return {
+    rows,
+    count: Number(sums[0].n) || 0,
+    total: Number(sums[0].total) || 0,
+    statusCounts: groupStatuses(statuses),
+  };
+}
+
+// Every column of the clicked project, read from that year's own table
+// (normally exactly one row). COALESCE turns an empty (NULL) value into ''.
+async function getDetails(pool, year, acaRef) {
+  const entry = yearTables.find((t) => String(t.year) === year);
+  if (!entry) return [];
+  const sql =
+    `SELECT * FROM ${q(entry.table)} ` +
+    `WHERE COALESCE(${q(columns.acaRef)}, '') = ? LIMIT 20`;
+  const [rows] = await pool.query(sql, [acaRef]);
+  return rows.map((row) => ({ year: entry.year, ...row })); // put the year first
+}
+
+// ---------------------------------------------------------------------------
+// Entry tab: add, edit and delete projects
+// ---------------------------------------------------------------------------
+
+// An error whose message is meant to be shown to the person using the page.
+function userError(message) {
+  const err = new Error(message);
+  err.isUser = true;
+  return err;
+}
+
+// Which kind of input box a MySQL column type needs.
+function kindOf(type) {
+  const t = String(type).toLowerCase();
+  if (/^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real)/.test(t)) return 'number';
+  if (t.startsWith('datetime') || t.startsWith('timestamp')) return 'datetime';
+  if (t.startsWith('date')) return 'date';
+  if (t.startsWith('enum')) return 'enum';
+  if (/^(tiny|medium|long)?text/.test(t)) return 'longtext';
+  return 'text';
+}
+
+// enum('a','b') -> ['a', 'b']
+function enumOptions(type) {
+  const m = String(type).match(/^enum\((.*)\)$/i);
+  if (!m) return [];
+  return m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '').replace(/''/g, "'"));
+}
+
+// Reads the real columns of one year's table straight from MySQL, so the form
+// always matches the database. Also finds which column(s) identify a project:
+// the table's primary key, or (if it has none) the ACA Ref No.
+async function tableInfo(pool, year) {
+  const entry = yearTables.find((t) => String(t.year) === String(year));
+  if (!entry) throw userError('Please choose a valid year.');
+  const [rows] = await pool.query('SHOW COLUMNS FROM ' + q(entry.table));
+  const cols = rows.map((r) => {
+    const kind = kindOf(r.Type);
+    const auto = /auto_increment|GENERATED/i.test(r.Extra || '');
+    return {
+      name: r.Field,
+      kind,
+      options: kind === 'enum' ? enumOptions(r.Type) : [],
+      nullable: r.Null === 'YES',
+      required: r.Null === 'NO' && r.Default === null && !auto,
+      auto, // filled in by MySQL itself, never typed by hand
+      primary: r.Key === 'PRI',
+    };
+  });
+  const primary = cols.filter((c) => c.primary).map((c) => c.name);
+  return { entry, cols, keyCols: primary.length ? primary : [columns.acaRef] };
+}
+
+// Checks what the page sent and turns it into values safe to store.
+// Only columns that really exist are accepted. When adding, empty boxes are
+// left out so MySQL uses its own default. When updating, an empty box clears the value.
+function cleanValues(cols, values, forInsert) {
+  const byName = new Map(cols.map((c) => [c.name, c]));
+  const out = {};
+  for (const [name, raw] of Object.entries(values || {})) {
+    const col = byName.get(name);
+    if (!col) throw userError(`There is no column called "${name}".`);
+    if (col.auto) continue;
+    let v = raw === null || raw === undefined ? '' : String(raw).trim();
+    if (v === '') {
+      if (forInsert) continue;
+      if (col.nullable) { out[name] = null; continue; }
+      if (col.kind === 'text' || col.kind === 'longtext') { out[name] = ''; continue; }
+      throw userError(`"${name}" cannot be left empty.`);
+    }
+    if (col.kind === 'number' && !Number.isFinite(Number(v))) throw userError(`"${name}" must be a number.`);
+    if (col.kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw userError(`"${name}" must be a date.`);
+    if (col.kind === 'datetime') {
+      v = v.replace('T', ' ');
+      if (v.length === 16) v += ':00';
+    }
+    if (col.kind === 'enum' && !col.options.includes(v)) throw userError(`"${name}" has a value that is not allowed.`);
+    out[name] = v;
+  }
+  return out;
+}
+
+// WHERE part that points at exactly one project, using the key values that
+// were read when the project was loaded. "<=>" also works for empty (NULL) values.
+function keyWhere(keyCols, key) {
+  const parts = [];
+  const params = [];
+  for (const k of keyCols) {
+    if (!key || !Object.prototype.hasOwnProperty.call(key, k)) {
+      throw userError('This project could not be identified. Load it again and try once more.');
+    }
+    parts.push(`${q(k)} <=> ?`);
+    params.push(key[k]);
+  }
+  return { where: parts.join(' AND '), params };
+}
+
+// Makes sure the key points at exactly one row, so we never change or delete several by mistake.
+async function checkOne(pool, entry, where, params) {
+  const [[{ n }]] = await pool.query(`SELECT COUNT(*) AS n FROM ${q(entry.table)} WHERE ${where}`, params);
+  if (Number(n) === 0) throw userError('That project no longer exists. Load it again.');
+  if (Number(n) > 1) throw userError('More than one project matches, so nothing was changed. Ask for a unique key column to be set in the table.');
+}
+
+// The fields of the form for one year's table.
+async function getEntryColumns(pool, year) {
+  const { cols, keyCols } = await tableInfo(pool, year);
+  return { columns: cols, keyColumns: keyCols };
+}
+
+// Loads one project (by ACA Ref No) into the form for editing.
+async function loadEntry(pool, year, acaRef) {
+  const { entry, keyCols } = await tableInfo(pool, year);
+  const ref = String(acaRef || '').trim();
+  if (!ref) throw userError('Type or pick an ACA Ref No first.');
+  const [rows] = await pool.query(
+    `SELECT * FROM ${q(entry.table)} WHERE TRIM(COALESCE(${q(columns.acaRef)}, '')) = ? LIMIT 5`,
+    [ref]
+  );
+  if (rows.length === 0) throw userError(`No project with ACA Ref No "${ref}" was found in ${entry.year}.`);
+  if (rows.length > 1) throw userError(`More than one project in ${entry.year} has the ACA Ref No "${ref}", so it cannot be edited safely here.`);
+  const key = {};
+  keyCols.forEach((k) => { key[k] = rows[0][k]; });
+  return { row: rows[0], key };
+}
+
+async function addProject(pool, year, values) {
+  const { entry, cols } = await tableInfo(pool, year);
+  const clean = cleanValues(cols, values, true);
+  const names = Object.keys(clean);
+  if (names.length === 0) throw userError('Fill in at least one field first.');
+  const sql =
+    `INSERT INTO ${q(entry.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
+  await pool.query(sql, names.map((n) => clean[n]));
+  return { ok: true };
+}
+
+async function updateProject(pool, year, key, values) {
+  const { entry, cols, keyCols } = await tableInfo(pool, year);
+  const clean = cleanValues(cols, values, false);
+  const names = Object.keys(clean);
+  if (names.length === 0) throw userError('There are no changes to save.');
+  const { where, params } = keyWhere(keyCols, key);
+  await checkOne(pool, entry, where, params);
+  const sql = `UPDATE ${q(entry.table)} SET ${names.map((n) => q(n) + ' = ?').join(', ')} WHERE ${where} LIMIT 1`;
+  await pool.query(sql, [...names.map((n) => clean[n]), ...params]);
+  return { ok: true };
+}
+
+async function deleteProject(pool, year, key) {
+  const { entry, keyCols } = await tableInfo(pool, year);
+  const { where, params } = keyWhere(keyCols, key);
+  await checkOne(pool, entry, where, params);
+  await pool.query(`DELETE FROM ${q(entry.table)} WHERE ${where} LIMIT 1`, params);
+  return { ok: true };
+}
+
+module.exports = {
+  getOptions, getProjects, getDetails,
+  getEntryColumns, loadEntry, addProject, updateProject, deleteProject,
+};

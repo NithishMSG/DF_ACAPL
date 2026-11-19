@@ -1,0 +1,279 @@
+require('dotenv').config({ quiet: true }); // reads the .env file
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const mysql = require('mysql2/promise');
+const config = require('./config');
+const queries = require('./queries');
+const excel = require('./excel');
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+// Only this computer can open the page. Because the page can now add, change and
+// delete data, it is not shared with the office network unless you set HOST=0.0.0.0 in .env
+const HOST = process.env.HOST || '127.0.0.1';
+
+// A "pool" keeps a few database connections open and reuses them.
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT) || 3306,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  dateStrings: true, // dates arrive as plain text like 2026-03-30
+  waitForConnections: true,
+  connectionLimit: 10,
+});
+
+// Reads the ticked values of the dropdowns from the data the page sends,
+// e.g. { year: ['2025-26'], incharge: [], customer: [], acaRef: [], expiryFrom: '2026-01-01' }.
+function readFilters(body) {
+  const list = (v) =>
+    (Array.isArray(v) ? v : [])
+      .filter((x) => typeof x === 'string')
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''); // YYYY-MM-DD
+  const data = body || {};
+  return {
+    year: list(data.year),
+    incharge: list(data.incharge),
+    customer: list(data.customer),
+    expiryFrom: day(data.expiryFrom),
+    expiryTo: day(data.expiryTo),
+    acaRef: list(data.acaRef),
+  };
+}
+
+// Lets route functions use async/await and passes any error to the handler below.
+const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
+
+// 1) Serve the web page files from the "public" folder, and understand JSON
+//    sent by the page (the ticked dropdown values can be a long list).
+app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.json({ limit: '5mb' }));
+
+// 2) API: which columns the main table should show.
+app.get('/api/config', (req, res) => {
+  res.json({ years: config.yearTables.map((t) => t.year), listColumns: config.listColumns, columns: config.columns, totalColumn: config.totalColumn, statusColumn: config.statusColumn, statusBars: config.statusBars, maxRows: config.maxRows });
+});
+
+// 3) API: the dropdown options, taken from the database.
+app.post('/api/options', wrap(async (req, res) => {
+  res.json(await queries.getOptions(pool, readFilters(req.body)));
+}));
+
+// 3b) Handy for checking: open http://localhost:3000/api/options in the
+//     browser to see every value the dropdowns will offer (no filters).
+app.get('/api/options', wrap(async (req, res) => {
+  res.json(await queries.getOptions(pool, readFilters({})));
+}));
+
+// 4) API: the filtered projects for the table.
+app.post('/api/projects', wrap(async (req, res) => {
+  res.json(await queries.getProjects(pool, readFilters(req.body))); // { rows, count, total }
+}));
+
+// 5) API: full details of one clicked project.
+app.get('/api/project', wrap(async (req, res) => {
+  const year = typeof req.query.year === 'string' ? req.query.year : '';
+  const acaRef = typeof req.query.acaRef === 'string' ? req.query.acaRef : '';
+  res.json({ rows: await queries.getDetails(pool, year, acaRef) });
+}));
+
+// 5b) API: Excel downloads (read-only, same as viewing the page).
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const today = () => new Date().toISOString().slice(0, 10);
+function sendExcel(res, buffer, fileName) {
+  res.set({
+    'Content-Type': XLSX_TYPE,
+    'Content-Disposition': `attachment; filename="${fileName}"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send(buffer);
+}
+
+// The whole table with the filters the page sends (no filters = every project).
+app.post('/api/export/table', wrap(async (req, res) => {
+  const data = await queries.getProjects(pool, readFilters(req.body), 100000);
+  sendExcel(res, excel.tableWorkbook(data), `Adarsha_Projects_${today()}.xlsx`);
+}));
+
+// One project (the one selected in the details box).
+app.get('/api/export/project', wrap(async (req, res) => {
+  const year = typeof req.query.year === 'string' ? req.query.year : '';
+  const acaRef = typeof req.query.acaRef === 'string' ? req.query.acaRef : '';
+  const rows = await queries.getDetails(pool, year, acaRef);
+  if (rows.length === 0) return res.status(404).json({ error: 'That project was not found.' });
+  sendExcel(res, excel.projectWorkbook(rows), `${excel.safeName(acaRef)}_${excel.safeName(year)}.xlsx`);
+}));
+
+// 6) The Entry tab is protected by a password. Write it in the .env file as
+//    ENTRY_PASSWORD=yourpassword  (then restart). Without it the Entry tab stays locked.
+const ENTRY_PASSWORD = process.env.ENTRY_PASSWORD || '';
+const SESSION_MS = 30 * 60 * 1000;        // unlocked Entry locks itself after 30 minutes without use
+const sessions = new Map();               // secret code -> time it was last used
+const MAX_TRIES = 4;                      // wrong passwords allowed in a row
+const BLOCK_MS = 60 * 1000;               // then Entry is blocked for 60 seconds
+const LONG_BLOCK_MS = 30 * 60 * 1000;     // if a wrong password is typed AFTER that first block: blocked for 30 minutes
+const attempts = new Map();               // computer address -> { count, until, last, strikes } (wrong-password counter)
+
+// Turns seconds into plain words, e.g. 45 -> "45 seconds", 1800 -> "30 minutes".
+function waitText(seconds) {
+  if (seconds < 120) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+  const minutes = Math.ceil(seconds / 60);
+  return `${minutes} minutes`;
+}
+const fingerprint = (text) => crypto.createHash('sha256').update(String(text)).digest();
+
+function passwordIsRight(given) {
+  if (!ENTRY_PASSWORD) return false;
+  return crypto.timingSafeEqual(fingerprint(given), fingerprint(ENTRY_PASSWORD));
+}
+
+app.post('/api/entry/login', (req, res) => {
+  if (!ENTRY_PASSWORD) {
+    return res.status(503).json({ error: 'No Entry password is set yet. Add a line ENTRY_PASSWORD=yourpassword to the .env file, then restart the server.' });
+  }
+  const now = Date.now();
+  const who = req.ip;
+  const record = attempts.get(who) || { count: 0, until: 0, last: 0, strikes: 0 };
+  if (now - record.last > 10 * 60 * 1000) record.count = 0; // old wrong tries are forgotten
+  if (record.until > now) {
+    const wait = Math.ceil((record.until - now) / 1000);
+    return res.status(429).json({ error: `Too many wrong passwords. Try again in ${waitText(wait)}.`, retryAfter: wait });
+  }
+  const given = req.body && typeof req.body.password === 'string' ? req.body.password : '';
+  if (!passwordIsRight(given)) {
+    record.last = now;
+    // A wrong password after the first block has ended: blocked for 30 minutes.
+    if (record.strikes >= 1) {
+      record.until = now + LONG_BLOCK_MS;
+      record.count = 0;
+      record.strikes += 1;
+      attempts.set(who, record);
+      return res.status(429).json({ error: 'Wrong password again. Entry is blocked for 30 minutes.', retryAfter: LONG_BLOCK_MS / 1000 });
+    }
+    record.count += 1;
+    if (record.count >= MAX_TRIES) {
+      record.until = now + BLOCK_MS;
+      record.count = 0;
+      record.strikes = 1; // the next wrong password gets the 30-minute block
+      attempts.set(who, record);
+      return res.status(429).json({ error: 'Too many wrong passwords.', retryAfter: BLOCK_MS / 1000 });
+    }
+    attempts.set(who, record);
+    const left = MAX_TRIES - record.count;
+    return res.status(401).json({ error: `Wrong password. ${left} attempt${left === 1 ? '' : 's'} left.` });
+  }
+  attempts.delete(who);
+  const token = crypto.randomBytes(32).toString('hex');
+  sessions.set(token, now);
+  res.json({ token });
+});
+
+// Lets the page show the countdown even after it was reloaded during a block.
+app.get('/api/entry/lockstatus', (req, res) => {
+  const record = attempts.get(req.ip);
+  const wait = record && record.until > Date.now() ? Math.ceil((record.until - Date.now()) / 1000) : 0;
+  res.json({ retryAfter: wait });
+});
+
+app.post('/api/entry/logout', (req, res) => {
+  sessions.delete(req.get('x-entry-token') || '');
+  res.json({ ok: true });
+});
+
+// Everything else under /api/entry needs the secret code that login gave out.
+app.use('/api/entry', (req, res, next) => {
+  const token = req.get('x-entry-token') || '';
+  const lastUsed = sessions.get(token);
+  const now = Date.now();
+  if (!lastUsed || now - lastUsed > SESSION_MS) {
+    sessions.delete(token);
+    return res.status(401).json({ error: 'Entry is locked. Please enter the password.', locked: true });
+  }
+  sessions.set(token, now);
+  next();
+});
+
+// 7) API for the Entry tab: add, edit and delete projects.
+const textOf = (v) => (typeof v === 'string' ? v : '');
+const objectOf = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+app.get('/api/entry/columns', wrap(async (req, res) => {
+  res.json(await queries.getEntryColumns(pool, textOf(req.query.year)));
+}));
+
+app.get('/api/entry/load', wrap(async (req, res) => {
+  res.json(await queries.loadEntry(pool, textOf(req.query.year), textOf(req.query.acaRef)));
+}));
+
+app.post('/api/entry/add', wrap(async (req, res) => {
+  const b = objectOf(req.body);
+  res.json(await queries.addProject(pool, textOf(b.year), objectOf(b.values)));
+}));
+
+app.post('/api/entry/update', wrap(async (req, res) => {
+  const b = objectOf(req.body);
+  res.json(await queries.updateProject(pool, textOf(b.year), objectOf(b.key), objectOf(b.values)));
+}));
+
+app.post('/api/entry/delete', wrap(async (req, res) => {
+  const b = objectOf(req.body);
+  res.json(await queries.deleteProject(pool, textOf(b.year), objectOf(b.key)));
+}));
+
+// If anything goes wrong, answer with a short error message.
+app.use((err, req, res, next) => {
+  console.error('Request failed:', err.message);
+  let message = err.message;
+  if (err.code === 'ER_TABLEACCESS_DENIED_ERROR' || err.code === 'ER_DBACCESS_DENIED_ERROR') {
+    message = 'Your MySQL user is not allowed to change data. It needs INSERT, UPDATE and DELETE permission on the database.';
+  }
+  res.status(err.isUser ? 400 : 500).json({ error: message });
+});
+
+// Before starting, check the database, every year table and the names in
+// config.js, and explain problems in plain words.
+async function checkSetup() {
+  let currentTable = '';
+  try {
+    const needed = [
+      ...Object.values(config.columns),
+      ...config.listColumns.map((c) => c.column),
+      config.totalColumn,
+      config.statusColumn,
+    ].filter((n) => n !== config.columns.year);
+
+    for (const entry of config.yearTables) {
+      currentTable = entry.table;
+      const [, fields] = await pool.query(`SELECT * FROM \`${entry.table}\` LIMIT 1`);
+      const actual = fields.map((f) => f.name);
+      const lower = actual.map((n) => n.toLowerCase());
+      const missing = [...new Set(needed)].filter((n) => !lower.includes(n.toLowerCase()));
+      if (missing.length) {
+        console.error(`\nTable "${entry.table}" does not have column(s): ${missing.join(', ')}`);
+        console.error(`Columns that really exist there: ${actual.join(', ')}`);
+        console.error('Fix the names in config.js (spelling and underscores must match), then start again.\n');
+        process.exit(1);
+      }
+    }
+  } catch (err) {
+    const hints = {
+      ECONNREFUSED: 'MySQL is not running (or DB_HOST / DB_PORT in .env is wrong). Start the MySQL service.',
+      ER_ACCESS_DENIED_ERROR: 'Wrong MySQL user name or password. Check DB_USER and DB_PASSWORD in .env.',
+      ER_BAD_DB_ERROR: 'That database does not exist. Check DB_NAME in .env.',
+      ER_NO_SUCH_TABLE: `Table "${currentTable}" was not found. Check the table names in "yearTables" in config.js.`,
+    };
+    console.error('\nCould not use the database: ' + (hints[err.code] || err.message));
+    console.error('(Technical detail: ' + (err.code || 'no code') + ' - ' + err.message + ')\n');
+    process.exit(1);
+  }
+}
+
+checkSetup().then(() => {
+  app.listen(PORT, HOST, () => {
+    console.log(`Connected to MySQL. Open http://localhost:${PORT} in your browser.`);
+  });
+});
