@@ -8,7 +8,9 @@ const maxRows = Number(config.maxRows) || 1000;
 // The dropdown filters, from the top of the filter panel downwards. Each dropdown only
 // lists values that fit the dropdowns above it. (The PO expiry date is not a dropdown: it is
 // a "from - to" date range, handled separately below.)
-const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer'];
+// 'procStatus' (Procurement Status) is last: it is a fixed list from config.js statusBars, not a column lookup.
+const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer', 'procStatus'];
+const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Wraps a table/column name in backticks so MySQL reads it as a name.
 function q(name) {
@@ -61,6 +63,17 @@ function buildWhere(filters, keys = FILTER_KEYS, withExpiry = true) {
   for (const key of keys) {
     const values = filters[key];
     if (!values || values.length === 0) continue;
+    if (key === 'procStatus') {
+      // Same idea as the chart: "Completed 30/08/2022" still counts as Completed. "Not set" = empty / NULL.
+      const col = q(config.statusColumn);
+      const clauses = values.map((v) => {
+        if (String(v).toLowerCase() === 'not set') return `NULLIF(TRIM(${col}), '') IS NULL`;
+        params.push('^' + escapeRegex(String(v).toLowerCase()) + '([^a-z0-9].*)?$');
+        return `LOWER(TRIM(${col})) REGEXP ?`;
+      });
+      parts.push('(' + clauses.join(' OR ') + ')');
+      continue;
+    }
     const marks = values.map(() => '?').join(', ');
     parts.push(`TRIM(${q(columns[key])}) IN (${marks})`);
     params.push(...values);
@@ -71,6 +84,13 @@ function buildWhere(filters, keys = FILTER_KEYS, withExpiry = true) {
     const col = q(columns.expiry);
     if (filters.expiryFrom) { parts.push(`DATE(${col}) >= ?`); params.push(filters.expiryFrom); }
     if (filters.expiryTo) { parts.push(`DATE(${col}) <= ?`); params.push(filters.expiryTo); }
+    // Amount condition on one money column. An empty (NULL) amount counts as 0.
+    const has = (v) => v !== undefined && v !== null && v !== '';
+    if (filters.amountColumn && (has(filters.amountMin) || has(filters.amountMax))) {
+      const money = `COALESCE(${q(filters.amountColumn)}, 0)`;
+      if (has(filters.amountMin)) { parts.push(`${money} >= ?`); params.push(Number(filters.amountMin)); }
+      if (has(filters.amountMax)) { parts.push(`${money} <= ?`); params.push(Number(filters.amountMax)); }
+    }
   }
   return { parts, params };
 }
@@ -83,6 +103,7 @@ async function getOptions(pool, filters) {
   const result = {};
   await Promise.all(
     FILTER_KEYS.map(async (key) => {
+      if (key === 'procStatus') { result[key] = (config.statusBars || []).slice(); return; } // fixed list
       const col = q(columns[key]);
       const earlier = FILTER_KEYS.slice(0, FILTER_KEYS.indexOf(key)); // dropdowns above this one
       const { parts, params } = buildWhere(filters, earlier, true);

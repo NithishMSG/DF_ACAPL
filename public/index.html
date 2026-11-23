@@ -60,6 +60,18 @@
           <div class="ms" id="customer"></div>
         </div>
         <div class="filter">
+          <span class="filter-label">Procurement Status</span>
+          <div class="ms" id="procStatus"></div>
+        </div>
+        <div class="filter">
+          <span class="filter-label">Amount (INR)</span>
+          <select id="amountColumn" class="filter-select" aria-label="Which amount column"></select>
+          <div class="amount-row">
+            <input type="number" id="amountMin" min="0" step="any" placeholder="From" aria-label="Amount from" />
+            <input type="number" id="amountMax" min="0" step="any" placeholder="To" aria-label="Amount to" />
+          </div>
+        </div>
+        <div class="filter">
           <span class="filter-label">PO Expiry Date</span>
           <div class="range">
             <input type="date" id="expiryFrom" aria-label="PO expiry from" />

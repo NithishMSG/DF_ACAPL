@@ -6,6 +6,7 @@ const mysql = require('mysql2/promise');
 const config = require('./config');
 const queries = require('./queries');
 const excel = require('./excel');
+const ask = require('./ask');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -34,6 +35,7 @@ function readFilters(body) {
       .map((x) => x.trim())
       .filter(Boolean);
   const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''); // YYYY-MM-DD
+  const amount = (v) => ((typeof v === 'number' || typeof v === 'string') && String(v).trim() !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : '');
   const data = body || {};
   return {
     year: list(data.year),
@@ -42,6 +44,14 @@ function readFilters(body) {
     expiryFrom: day(data.expiryFrom),
     expiryTo: day(data.expiryTo),
     acaRef: list(data.acaRef),
+    // Procurement Status: only the names listed in config.js statusBars are accepted (any spelling of the case).
+    // Amount condition: one money column (from config.js) with an optional "from" and "to" amount.
+    amountColumn: config.listColumns.some((c) => c.type === 'money' && c.column === data.amountColumn) ? data.amountColumn : '',
+    amountMin: amount(data.amountMin),
+    amountMax: amount(data.amountMax),
+    procStatus: list(data.procStatus)
+      .map((x) => (config.statusBars || []).find((s) => s.toLowerCase() === x.toLowerCase()))
+      .filter(Boolean),
   };
 }
 
@@ -129,6 +139,14 @@ app.get('/api/export/project', wrap(async (req, res) => {
   const rows = await queries.getDetails(pool, year, acaRef);
   if (rows.length === 0) return res.status(404).json({ error: 'That project was not found.' });
   sendExcel(res, excel.projectWorkbook(rows), `${excel.safeName(acaRef)}_${excel.safeName(year)}.xlsx`);
+}));
+
+// 5c) API: "Ask in plain words". Turns a question into the SAME filters the page already has.
+//     It only READS the list of real names from MySQL (to check spelling); it never changes data.
+app.post('/api/ask', wrap(async (req, res) => {
+  const question = req.body && typeof req.body.question === 'string' ? req.body.question : '';
+  const all = await queries.getOptions(pool, readFilters({})); // every real value, no filters
+  res.json(await ask.askToFilters(question, all));
 }));
 
 // 6) The Entry tab is protected by a password. Write it in the .env file as

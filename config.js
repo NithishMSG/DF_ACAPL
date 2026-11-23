@@ -60,14 +60,4 @@ module.exports = {
 
   // Safety limit: the most rows sent to the page at once
   maxRows: 5000,
-
-  // "Ask in plain words" box. First the program itself looks for real names, months and dates in the
-  // question (instant). Only when it finds nothing, a small AI model (Ollama) running on THIS computer
-  // is asked to help. Nothing leaves this computer, and the AI never reads or changes the database.
-  ollama: {
-    url: 'http://127.0.0.1:11434',  // where Ollama listens (the default)
-    model: 'llama3.2:3b',           // must match the name shown by:  ollama list
-    timeoutMs: 180000,               // give up on the AI after this many milliseconds
-    fallback: true,                 // false = never use the AI, only the instant matching
-  },
 };

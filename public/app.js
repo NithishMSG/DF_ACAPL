@@ -8,6 +8,9 @@ const el = {
   colgroup: document.querySelector('#projects colgroup'),
   expiryFrom: document.getElementById('expiryFrom'),
   expiryTo: document.getElementById('expiryTo'),
+  amountColumn: document.getElementById('amountColumn'),
+  amountMin: document.getElementById('amountMin'),
+  amountMax: document.getElementById('amountMax'),
   table: document.getElementById('projects'),
   chart: document.getElementById('status-chart'),
   chartFor: document.getElementById('chart-for'),
@@ -26,6 +29,7 @@ const FILTERS = [
   { key: 'year', allText: 'All years' },
   { key: 'incharge', allText: 'All incharges' },
   { key: 'customer', allText: 'All customers' },
+  { key: 'procStatus', allText: 'All statuses' },
 ];
 const MAX_CHARS = 13; // table cells show at most this many characters
 
@@ -101,6 +105,9 @@ function currentFilters() {
   });
   filters.expiryFrom = el.expiryFrom.value; // YYYY-MM-DD or empty
   filters.expiryTo = el.expiryTo.value;
+  filters.amountColumn = el.amountColumn.value; // which money column the amounts below belong to
+  filters.amountMin = el.amountMin.value;
+  filters.amountMax = el.amountMax.value;
   return filters;
 }
 
@@ -282,6 +289,12 @@ async function refresh() {
       renderTable([], 0, 0);
       renderPanels({ rows: [], statusCounts: [] });
       setStatus('PO Expiry "from" date is after the "to" date. Please correct the dates.', true);
+      return;
+    }
+    if (filters.amountMin !== '' && filters.amountMax !== '' && Number(filters.amountMin) > Number(filters.amountMax)) {
+      renderTable([], 0, 0);
+      renderPanels({ rows: [], statusCounts: [] });
+      setStatus('Amount "From" is bigger than "To". Please correct the amounts.', true);
       return;
     }
     const fresh = await postJSON('/api/options', filters);
@@ -1266,6 +1279,60 @@ document.getElementById('entry-unlock').addEventListener('click', entryUnlock);
 lockUI.password.addEventListener('keydown', (e) => { if (e.key === 'Enter') entryUnlock(); });
 document.getElementById('entry-lockbtn').addEventListener('click', entryLockNow);
 
+// ---------- Ask in plain words ----------
+// The question is sent to the server, which answers with the same filters the dropdowns use.
+// The page then ticks those filters (replacing the current ones) and reloads the table.
+const askUI = {
+  form: document.getElementById('ask-form'),
+  input: document.getElementById('ask-input'),
+  btn: document.getElementById('ask-btn'),
+  msg: document.getElementById('ask-msg'),
+};
+
+function askMessage(text, isError = false) {
+  askUI.msg.textContent = text;
+  askUI.msg.title = text;
+  askUI.msg.className = 'ask-msg' + (isError ? ' error' : '');
+}
+
+askUI.form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const question = askUI.input.value.trim();
+  if (!question) { askMessage('Type a question first.', true); return; }
+  askUI.btn.disabled = true;
+  askUI.input.disabled = true;
+  askMessage('Thinking...');
+  try {
+    const result = await postJSON('/api/ask', { question });
+    const notes = (result.notes || []).join(' ');
+    if (result.empty) { // nothing understood: leave the current filters as they are
+      askMessage(notes || 'I could not find any filter in that question.', true);
+      return;
+    }
+    await showTab('projects'); // the answer is shown on the Projects tab
+    FILTERS.forEach(({ key }) => {
+      state[key] = Array.isArray(result.filters[key]) ? result.filters[key] : [];
+      boxes[key].search.value = '';
+    });
+    el.expiryFrom.value = result.filters.expiryFrom || '';
+    el.expiryTo.value = result.filters.expiryTo || '';
+    el.amountColumn.value = result.filters.amountColumn || el.amountColumn.options[0].value;
+    el.amountMin.value = result.filters.amountMin === '' || result.filters.amountMin == null ? '' : result.filters.amountMin;
+    el.amountMax.value = result.filters.amountMax === '' || result.filters.amountMax == null ? '' : result.filters.amountMax;
+    closeAllPanels();
+    el.details.classList.add('hidden');
+    FILTERS.forEach(renderDropdown);
+    clearTimeout(timer);
+    await refresh();
+    askMessage(('Filters set \u2014 ' + result.summary + (notes ? ' | ' + notes : '')).trim());
+  } catch (err) {
+    askMessage('Could not use that question: ' + err.message, true);
+  } finally {
+    askUI.btn.disabled = false;
+    askUI.input.disabled = false;
+  }
+});
+
 // ---------- Keep the filter column just under the pinned header ----------
 function setTopHeight() {
   const bar = document.querySelector('.sticky-top');
@@ -1278,6 +1345,19 @@ window.addEventListener('load', setTopHeight);
 // ---------- Start ----------
 FILTERS.forEach(buildMultiSelect);
 [el.expiryFrom, el.expiryTo].forEach((input) => input.addEventListener('change', selectionChanged));
+[el.amountMin, el.amountMax].forEach((input) => input.addEventListener('input', selectionChanged));
+el.amountColumn.addEventListener('change', selectionChanged);
+
+// The Amount filter's column box lists the money columns from config.js (Value, Billed, Unbilled).
+function buildAmountSelect() {
+  el.amountColumn.innerHTML = '';
+  settings.listColumns.filter((c) => c.type === 'money').forEach((c) => {
+    const opt = document.createElement('option');
+    opt.value = c.column;
+    opt.textContent = c.label;
+    el.amountColumn.appendChild(opt);
+  });
+}
 
 // Clicking anywhere outside a dropdown, or pressing Esc, closes it.
 document.addEventListener('click', (e) => {
@@ -1294,6 +1374,9 @@ el.reset.addEventListener('click', () => {
   });
   el.expiryFrom.value = '';
   el.expiryTo.value = '';
+  el.amountColumn.selectedIndex = 0;
+  el.amountMin.value = '';
+  el.amountMax.value = '';
   closeAllPanels();
   el.details.classList.add('hidden');
   refresh();
@@ -1303,6 +1386,7 @@ el.reset.addEventListener('click', () => {
   try {
     settings = await getJSON('/api/config');
     renderHeader();
+    buildAmountSelect();
     refresh();
   } catch (err) {
     setStatus('Could not reach the server: ' + err.message, true);

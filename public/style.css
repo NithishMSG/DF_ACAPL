@@ -519,3 +519,11 @@ tfoot td.num { cursor: pointer; }
 /* An empty filler row (built by app.js) takes up the free space, so the Total row never floats up under a few rows */
 #fill-body tr, #fill-body td { background: transparent; cursor: default; pointer-events: none; }
 #fill-body td { height: 0; padding: 0; line-height: 0; border-bottom: none; }
+
+/* ================= Amount condition filter (column + from / to) ================= */
+.filter-select, .amount-row input {
+  width: 100%; height: 31px; padding: 4px 6px; font-size: 13px; color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; background: var(--white);
+}
+.amount-row { display: flex; gap: 6px; }
+.amount-row input { min-width: 0; flex: 1 1 0; }
