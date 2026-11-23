@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Data Filtering | Adarsha Control and Automation Limited</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&display=swap" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="font.css" />
 </head>
@@ -23,18 +20,29 @@
       <div id="clock-time"></div>
     </div>
   </header>
-    <h2 class="page-title">Adarsha Project Details</h2>
+    <h2 class="page-title">Project Details</h2>
     <!-- Tabs: the project list, and the entry page for adding / editing / deleting -->
-    <nav class="tabs" role="tablist">
-      <button id="tab-projects" class="tab active" type="button" role="tab" aria-selected="true">Projects</button>
-      <button id="tab-entry" class="tab" type="button" role="tab" aria-selected="false">Entry</button>
+    <nav class="tabs">
+      <div class="tab-buttons" role="tablist">
+        <button id="tab-projects" class="tab active" type="button" role="tab" aria-selected="true">Projects</button>
+        <button id="tab-entry" class="tab" type="button" role="tab" aria-selected="false">Entry</button>
+      </div>
+      <!-- "Ask in plain words": a local AI (Ollama) fills in the filters below. It never touches the data. -->
+      <form id="ask-form" class="ask" autocomplete="off">
+        <span id="ask-msg" class="ask-msg" role="status"></span>
+        <input id="ask-input" type="text" maxlength="500" placeholder="Ask in plain words: Gajendra, expiring next month" aria-label="Ask in plain words (fills in the filters)" />
+        <button id="ask-btn" class="btn" type="submit" title="Fill in the filters from your question (replaces the current filters)">Ask</button>
+      </form>
     </nav>
   </div>
 
   <div class="page">
     <!-- The filters, stacked in a column on the left (app.js builds the dropdown panels) -->
       <section class="filters">
-        <h3 class="filters-title">Filters</h3>
+        <h3 class="filters-title">
+          <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17l-6.5 7.8V19l-4 2v-8.2z"/></svg>
+          <span>Filters</span>
+        </h3>
         <div class="filter">
           <span class="filter-label">ACA Ref No</span>
           <div class="ms" id="acaRef"></div>
@@ -86,7 +94,10 @@
         </div>
         <div id="details-body"></div>
         <div class="details-foot">
-          <button id="details-download" class="btn" type="button">Download Excel</button>
+          <button id="details-download" class="btn" type="button" title="Download this project (Excel)" aria-label="Download this project (Excel)">
+            <svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>
+            <span>Download</span>
+          </button>
           <span id="details-download-msg" role="status"></span>
         </div>
       </aside>
@@ -94,7 +105,10 @@
 
     <!-- The message under the table, e.g. "Showing 10 projects..." -->
     <div class="status-row">
-      <button id="table-download" class="btn" type="button">Download table (Excel)</button>
+      <button id="table-download" class="btn" type="button" title="Download the table (Excel)" aria-label="Download the table (Excel)">
+        <svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>
+            <span>Download</span>
+      </button>
       <p id="status" role="status">Loading...</p>
     </div>
 

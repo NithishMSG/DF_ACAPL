@@ -15,17 +15,36 @@ function q(name) {
   return '`' + String(name).replace(/`/g, '``') + '`';
 }
 
+// The Billed Value / Unbilled Value columns are worked out here, not stored in MySQL:
+// Billed Value = Value (INR) when the billed column says "Billed", otherwise empty.
+// Unbilled Value = Value (INR) when it says "Unbilled", otherwise empty.
+function computedSql() {
+  const literal = (text) => "'" + String(text).trim().toLowerCase().replace(/\\/g, '\\\\').replace(/'/g, "''") + "'";
+  const status = `LOWER(TRIM(${q(config.billedColumn)}))`;
+  const amount = q(config.totalColumn);
+  const wanted = { billed: config.billedText, unbilled: config.unbilledText };
+  return listColumns
+    .filter((c) => c.computed)
+    .map((c) => `, CASE WHEN ${status} = ${literal(wanted[c.computed])} THEN ${amount} END AS ${q(c.column)}`)
+    .join('');
+}
+
 // Every year lives in its own MySQL table, so we stack them into one combined
 // "virtual table" with UNION ALL and add a "year" column to each. For three
 // years it looks like:
 //   SELECT '2025-26' AS `year`, `aca_ref_no`, ... FROM `backlog_2025_26`
 //   UNION ALL SELECT '2024-25' AS `year`, `aca_ref_no`, ... FROM `backlog_2024_25`
 function combinedSource() {
-  const names = [...Object.values(columns), config.statusColumn, ...listColumns.map((c) => c.column)];
+  const names = [
+    ...Object.values(columns), config.statusColumn, config.totalColumn,
+    ...(config.billedColumn ? [config.billedColumn] : []), // only used by "computed" columns
+    ...listColumns.filter((c) => !c.computed).map((c) => c.column),
+  ];
   const cols = [...new Set(names)].filter((n) => n !== columns.year).map(q).join(', ');
+  const extra = computedSql(); // e.g. , CASE WHEN ... END AS `billed_value`
   const selects = yearTables.map((t) => {
     const label = "'" + String(t.year).replace(/'/g, "''") + "'";
-    return `SELECT ${label} AS ${q(columns.year)}, ${cols} FROM ${q(t.table)}`;
+    return `SELECT ${label} AS ${q(columns.year)}, ${cols}${extra} FROM ${q(t.table)}`;
   });
   return '(' + selects.join(' UNION ALL ') + ') AS combined';
 }
@@ -116,8 +135,10 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
   const rowsSql =
     `SELECT ${cols} FROM ${source} ${where} ` +
     `ORDER BY ${q(columns.year)} DESC, ${q(columns.acaRef)} ASC LIMIT ${Number(rowLimit) || maxRows}`;
+  // The Total row adds up every money column (Value, Billed Value, Unbilled Value).
+  const moneyColumns = listColumns.filter((c) => c.type === 'money').map((c) => c.column);
   const sumSql =
-    `SELECT COUNT(*) AS n, SUM(${q(config.totalColumn)}) AS total FROM ${source} ${where}`;
+    `SELECT COUNT(*) AS n${moneyColumns.map((c, i) => `, SUM(${q(c)}) AS ${q('t' + i)}`).join('')} FROM ${source} ${where}`;
   // Number of projects per status (empty / NULL status counts as "Not set").
   const stCol = q(config.statusColumn);
   const statusSql =
@@ -128,10 +149,13 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
     pool.query(sumSql, params),
     pool.query(statusSql, params),
   ]);
+  const totals = {};
+  moneyColumns.forEach((c, i) => { totals[c] = Number(sums[0]['t' + i]) || 0; });
   return {
     rows,
     count: Number(sums[0].n) || 0,
-    total: Number(sums[0].total) || 0,
+    total: totals[config.totalColumn] || 0, // Value (INR) total
+    totals, // { value_inr: ..., billed_value: ..., unbilled_value: ... }
     statusCounts: groupStatuses(statuses),
   };
 }
@@ -192,7 +216,7 @@ async function tableInfo(pool, year) {
       kind,
       options: kind === 'enum' ? enumOptions(r.Type) : [],
       nullable: r.Null === 'YES',
-      required: r.Null === 'NO' && r.Default === null && !auto,
+      required: (r.Null === 'NO' && r.Default === null && !auto) || r.Field === columns.acaRef, // the ACA Ref No is always needed
       auto, // filled in by MySQL itself, never typed by hand
       primary: r.Key === 'PRI',
     };
@@ -274,11 +298,25 @@ async function loadEntry(pool, year, acaRef) {
   return { row: rows[0], key };
 }
 
+// The ACA Ref No must not be empty, and no other project of the same year may already use it.
+// (Without this, a project could be saved that can never be opened, changed or deleted again.)
+// "except" is the WHERE part of the project being changed, so it does not clash with itself.
+async function checkRef(pool, entry, ref, except) {
+  const text = String(ref === null || ref === undefined ? '' : ref).trim();
+  if (!text) throw userError('ACA Ref No is required. Please fill it in.');
+  let sql = `SELECT COUNT(*) AS n FROM ${q(entry.table)} WHERE TRIM(COALESCE(${q(columns.acaRef)}, '')) = ?`;
+  const params = [text];
+  if (except) { sql += ` AND NOT (${except.where})`; params.push(...except.params); }
+  const [[{ n }]] = await pool.query(sql, params);
+  if (Number(n) > 0) throw userError(`ACA Ref No "${text}" already exists in ${entry.year}. Use a different one, or load that project and update it.`);
+}
+
 async function addProject(pool, year, values) {
   const { entry, cols } = await tableInfo(pool, year);
   const clean = cleanValues(cols, values, true);
   const names = Object.keys(clean);
   if (names.length === 0) throw userError('Fill in at least one field first.');
+  await checkRef(pool, entry, clean[columns.acaRef]);
   const sql =
     `INSERT INTO ${q(entry.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
   await pool.query(sql, names.map((n) => clean[n]));
@@ -292,6 +330,10 @@ async function updateProject(pool, year, key, values) {
   if (names.length === 0) throw userError('There are no changes to save.');
   const { where, params } = keyWhere(keyCols, key);
   await checkOne(pool, entry, where, params);
+  // Only when the ACA Ref No itself is being changed: it may not be emptied or copied from another project.
+  if (Object.prototype.hasOwnProperty.call(clean, columns.acaRef)) {
+    await checkRef(pool, entry, clean[columns.acaRef], { where, params });
+  }
   const sql = `UPDATE ${q(entry.table)} SET ${names.map((n) => q(n) + ' = ?').join(', ')} WHERE ${where} LIMIT 1`;
   await pool.query(sql, [...names.map((n) => clean[n]), ...params]);
   return { ok: true };

@@ -1,10 +1,21 @@
-/* Colour theme: dark blue, light blue and white only */
+/* Colour theme "Slate Clean": 1E293B 334155 CBD5E1 F8FAFC FFF7ED 9A3412 FED7AA, plus white */
 :root {
-  --dark: #00008b;
-  --light: #acc4e6;
+  --navy: #1e293b;   /* company header bar */
+  --text: #0f172a;   /* all text */
+  --dark: #1e293b;   /* active tab and main buttons */
+  --head: #334155;   /* table heading row */
+  --brown: #334155;
+  --sand: #fed7aa;   /* soft orange lines */
+  --light: #f1f5f9;  /* secondary fills: inactive tabs, Reset button */
+  --line: #cbd5e1;   /* thin box borders */
+  --red: #dc2626;    /* overdue numbers, cancelled bar */
   --white: #ffffff;
-  --select: #ffa500; /* selected row */
-  --faint: rgba(172, 196, 230, 0.3); /* a lighter wash of the light blue */
+  --canvas: #f8fafc; /* page background */
+  --select: #fed7aa; /* selected row */
+  --faint: rgba(241, 245, 249, 0.8);
+  --stripe: #f8fafc; /* every second table row */
+  --hover: #eff6ff;  /* row under the mouse */
+  --grid: #e2e8f0;   /* thin table lines */
   /* Heights are worked out from the window height, so each page fits the screen without
      scrolling down. --top-h (the pinned header, title and tabs) is measured by app.js. */
   --panel-h: clamp(260px, calc(100vh - var(--top-h, 135px) - 340px), 350px);   /* the three blocks under the table */
@@ -18,7 +29,7 @@ body {
   margin: 0;
   font-family: "Segoe UI", Roboto, Arial, sans-serif;
   background: var(--white);
-  color: var(--dark);
+  color: var(--text);
 }
 .hidden { display: none !important; }
 
@@ -26,7 +37,7 @@ body {
 .sticky-top { position: sticky; top: 0; z-index: 30; background: var(--white); }
 .top {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
-  background: var(--dark); color: var(--white); padding: 6px 20px; border-bottom: 3px solid var(--light);
+  background: var(--navy); color: var(--white); padding: 6px 20px; border-bottom: 3px solid var(--sand);
 }
 .logo { display: block; height: 40px; max-width: 200px; width: auto; background: var(--white); border-radius: 8px; padding: 4px; }
 .company { margin: 0; font-size: 20px; text-align: center; }
@@ -49,36 +60,36 @@ main { flex: 1; min-width: 0; padding: 8px 0 12px; }
   height: calc(100dvh - var(--top-h, 135px));
   display: flex; flex-direction: column; gap: 12px; align-items: stretch;
   position: sticky; top: var(--top-h, 135px); z-index: 25;
-  background: var(--faint); border: 1px solid var(--light); border-width: 0 1px 0 0; border-radius: 0; padding: 12px;
+  background: var(--faint); border: 1px solid var(--line); border-width: 0 1px 0 0; border-radius: 0; padding: 12px;
 }
 .filters .btn { width: 100%; }
-.filters-title { margin: 0; font-size: 14px; border-bottom: 2px solid var(--light); padding-bottom: 4px; }
+.filters-title { margin: 0; font-size: 14px; border-bottom: 2px solid var(--line); padding-bottom: 4px; }
 .filter { display: flex; flex-direction: column; gap: 3px; }
 .filter-label { font-size: 12px; font-weight: 600; }
 
 .btn, .ms-foot button {
   padding: 7px 14px; font-size: 13px; cursor: pointer;
-  border: 1px solid var(--dark); background: var(--dark); color: var(--white); border-radius: 6px;
+  border: 1px solid var(--line); background: var(--dark); color: var(--white); border-radius: 6px;
 }
-.btn:hover, .ms-foot button:hover { background: var(--light); color: var(--dark); }
+.btn:hover, .ms-foot button:hover { background: var(--light); color: var(--text); }
 
 /* ---------- Multi-select dropdown ---------- */
 .ms { position: relative; }
 .ms-button {
   width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px;
   padding: 6px 10px; font-size: 13px; text-align: left; cursor: pointer;
-  background: var(--white); color: var(--dark); border: 1px solid var(--dark); border-radius: 6px;
+  background: var(--white); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
 }
 .ms-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-button:hover, .ms-button[aria-expanded="true"] { background: var(--light); }
 .ms-panel {
   position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 290px;
-  background: var(--white); border: 1px solid var(--dark); border-radius: 8px;
-  box-shadow: 0 6px 18px rgba(0, 0, 139, 0.25); padding: 8px;
+  background: var(--white); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2); padding: 8px;
 }
 .ms-search {
   width: 100%; padding: 8px 10px; font-size: 14px; margin-bottom: 6px;
-  border: 1px solid var(--light); border-radius: 6px; color: var(--dark);
+  border: 1px solid var(--line); border-radius: 6px; color: var(--text);
 }
 .ms-row {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 14px;
@@ -95,7 +106,7 @@ main { flex: 1; min-width: 0; padding: 8px 0 12px; }
 
 /* ---------- Status, table, details ---------- */
 #status { margin: 6px 2px 0; font-size: 13px; }
-#status.error { font-weight: 700; border-left: 4px solid var(--dark); padding-left: 8px; }
+#status.error { font-weight: 700; border-left: 4px solid var(--line); padding-left: 8px; }
 
 /* Two columns, the same in both rows: the table sits above the Procurement Status
    block (same width), and the project details box sits above the PO Expiry Dates
@@ -104,37 +115,49 @@ main { flex: 1; min-width: 0; padding: 8px 0 12px; }
 .table-wrap {
   min-width: 0; overflow-x: hidden; overflow-y: auto; /* no left/right scroll, only up/down */
   height: var(--table-h); /* always the same size, even with few rows (the rest stays blank); more rows scroll */
-  background: var(--white); border: 1px solid var(--light); border-radius: 8px;
+  background: var(--white); border: 1px solid var(--line); border-radius: 8px;
 }
-table { table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { padding: 0 5px; overflow: hidden; text-overflow: ellipsis; text-align: left; border-bottom: 1px solid var(--light); vertical-align: middle; }
+table { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+/* A proper table: thin lines between rows and columns, dark heading, white / grey rows */
+th, td {
+  padding: 0 8px; overflow: hidden; text-overflow: ellipsis; text-align: left; vertical-align: middle;
+  border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid);
+}
+th:last-child, td:last-child { border-right: none; }
 th { height: 34px; }
 td { height: 32px; line-height: 20px; white-space: nowrap; }
-th { position: sticky; top: 0; background: var(--light); color: var(--dark); font-size: 13px; white-space: nowrap; }
+th {
+  position: sticky; top: 0; z-index: 1; background: var(--head); color: var(--white); font-size: 13px; white-space: nowrap;
+  border-right-color: rgba(255, 255, 255, 0.35); border-bottom-color: var(--navy);
+}
+th.num, td.num { text-align: right; } /* money columns */
 tfoot td {
-  position: sticky; bottom: 0; height: 34px; background: var(--light); color: var(--dark);
-  font-weight: 700; border-top: 2px solid var(--dark); border-bottom: none;
+  padding: 0 6px; font-size: 12px; /* a little smaller so big totals fit */
+  position: sticky; bottom: 0; height: 34px; background: var(--light); color: var(--text);
+  font-weight: 700; border-top: 2px solid var(--line); border-bottom: none;
 }
 .range { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: 13px; }
 .range span { text-align: center; }
 .range input {
-  width: 100%; height: 31px; padding: 4px 6px; font-size: 13px; color: var(--dark);
-  border: 1px solid var(--dark); border-radius: 6px; background: var(--white);
+  width: 100%; height: 31px; padding: 4px 6px; font-size: 13px; color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; background: var(--white);
 }
 tbody tr { cursor: pointer; }
-tbody tr:hover { background: var(--faint); }
+tbody tr:nth-child(odd) { background: var(--white); }   /* 1st, 3rd, 5th ... row: white */
+tbody tr:nth-child(even) { background: var(--stripe); } /* 2nd, 4th, 6th ... row: grey */
+tbody tr:hover { background: var(--hover); }
 tbody tr.selected { background: var(--select); font-weight: 600; }
 tbody tr:focus { outline: 2px solid var(--dark); outline-offset: -2px; }
 
 .details {
   min-width: 0; width: var(--details-w); max-width: 100%; height: var(--table-h); overflow: auto; /* same size as the table box */
-  background: var(--white); border: 1px solid var(--dark); border-radius: 8px; padding: 10px 14px;
+  background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
 }
 .details-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .details-head h2 { margin: 0 0 8px; font-size: 16px; }
-#details-close { background: transparent; color: var(--dark); border: none; font-size: 24px; line-height: 1; padding: 0 4px; cursor: pointer; }
-.record + .record { margin-top: 16px; padding-top: 12px; border-top: 2px dashed var(--light); }
-.field { padding: 7px 0; border-bottom: 1px solid var(--light); }
+#details-close { background: transparent; color: var(--text); border: none; font-size: 24px; line-height: 1; padding: 0 4px; cursor: pointer; }
+.record + .record { margin-top: 16px; padding-top: 12px; border-top: 2px dashed var(--line); }
+.field { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .field .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.7; }
 .field .value { font-size: 14px; word-break: break-word; }
 
@@ -161,9 +184,9 @@ main { position: relative; z-index: 1; }
   padding: 4px 20px 4px;
   font-size: 20px;
   text-align: center;
-  color: var(--dark);
+  color: var(--text);
   background: var(--white);
-  border-bottom: 3px solid var(--light);
+  border-bottom: 3px solid var(--sand);
 }
 td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 
@@ -171,26 +194,26 @@ td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 .bubble {
   position: fixed; z-index: 100; max-width: 420px;
   padding: 6px 10px; font-size: 13px; line-height: 1.4; white-space: normal; word-break: break-word;
-  background: var(--white); color: var(--dark); border: 1px solid var(--dark); border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 139, 0.3); pointer-events: none;
+  background: var(--white); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25); pointer-events: none;
 }
 
 /* ---------- Status chart and PO expiry panels ---------- */
 .panels { display: grid; grid-template-columns: var(--details-w) minmax(0, var(--main-w)) var(--details-w); gap: 16px; margin-top: 12px; height: var(--panel-h); }
 .panels .panel { display: flex; flex-direction: column; overflow: hidden; } /* no scroll bars: the contents are sized to fit */
 .panel {
-  background: rgba(255, 255, 255, 0.9); border: 1px solid var(--light); border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9); border: 1px solid var(--line); border-radius: 8px;
   padding: 8px 12px; min-width: 0;
 }
-.panel h3 { margin: 0 0 6px; font-size: 14px; border-bottom: 2px solid var(--light); padding-bottom: 4px; }
+.panel h3 { margin: 0 0 6px; font-size: 14px; border-bottom: 2px solid var(--line); padding-bottom: 4px; }
 .chart, .expiry-list { max-height: 220px; overflow: auto; font-size: 13px; }
 .bar-row { display: grid; grid-template-columns: 130px 1fr 40px; align-items: center; gap: 8px; padding: 3px 0; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-track { background: var(--faint); border-radius: 4px; height: 16px; }
-.bar { background: var(--dark); height: 100%; border-radius: 4px; }
+.bar { background: var(--head); height: 100%; border-radius: 4px; }
 .bar-empty { background: var(--light); }
 .bar-num { font-weight: 700; }
-.exp-row { display: grid; grid-template-columns: 78px 120px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--light); }
+.exp-row { display: grid; grid-template-columns: 78px 120px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .exp-date { font-weight: 700; white-space: nowrap; }
 .exp-ref { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .exp-cust { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -202,20 +225,21 @@ td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
   .filters { position: static; width: 100%; height: auto; border-width: 1px; border-radius: 8px; margin-top: 8px; }
 }
 .chart-for { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
-.bar-selected { background: var(--select); outline: 2px solid var(--dark); }
+.bar-selected { outline: 2px solid var(--text); outline-offset: 1px; } /* keeps its own colour, gets an outline */
 
 /* ---------- Tabs: Projects / Entry ---------- */
 .tabs {
   display: flex; gap: 6px; padding: 6px 20px 0; background: var(--white);
-  border-bottom: 3px solid var(--dark);
+  border-bottom: 3px solid var(--line);
 }
 .tab {
   padding: 6px 20px; font-size: 14px; font-weight: 600; cursor: pointer;
-  background: var(--light); color: var(--dark);
-  border: 1px solid var(--dark); border-bottom: none; border-radius: 8px 8px 0 0;
+  background: var(--light); color: var(--text);
+  border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0;
 }
 .tab:hover { background: var(--faint); }
 .tab.active { background: var(--dark); color: var(--white); }
+.tab-buttons { display: flex; gap: 6px; flex: none; }
 
 /* ---------- Details box: Edit button ---------- */
 .details-tools { display: flex; align-items: center; gap: 6px; }
@@ -224,14 +248,14 @@ td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 /* ---------- Entry tab ---------- */
 .entry { position: relative; z-index: 1; padding: 10px 20px 24px; max-width: 1200px; }
 .entry-card {
-  background: rgba(255, 255, 255, 0.92); border: 1px solid var(--light); border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92); border: 1px solid var(--line); border-radius: 8px;
   padding: 10px 14px; margin-bottom: 12px;
 }
-.entry-card h3 { margin: 0 0 8px; font-size: 14px; border-bottom: 2px solid var(--light); padding-bottom: 4px; }
+.entry-card h3 { margin: 0 0 8px; font-size: 14px; border-bottom: 2px solid var(--line); padding-bottom: 4px; }
 .entry-hint { margin: 0 0 8px; font-size: 13px; }
 #entry-msg { margin: 0 0 8px; font-size: 13px; }
 #entry-msg:empty { display: none; }
-#entry-msg.error { font-weight: 700; border-left: 4px solid var(--dark); padding-left: 8px; }
+#entry-msg.error { font-weight: 700; border-left: 4px solid var(--line); padding-left: 8px; }
 .entry-find { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
 .entry-find .entry-field { width: 240px; }
 .entry-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; }
@@ -239,36 +263,37 @@ td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 .entry-field.wide { grid-column: span 2; }
 .entry-field input, .entry-field select, .entry-field textarea {
   font: inherit; font-size: 13px; font-weight: 400; padding: 6px 8px; width: 100%;
-  color: var(--dark); background: var(--white); border: 1px solid var(--dark); border-radius: 6px;
+  color: var(--text); background: var(--white); border: 1px solid var(--line); border-radius: 6px;
 }
 .entry-field select:disabled { opacity: 0.7; }
 .entry-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.btn-delete { background: var(--select); color: var(--dark); border-color: var(--dark); font-weight: 700; }
+.btn-delete { background: var(--sand); color: var(--text); border: 2px solid var(--brown); font-weight: 700; }
 .btn-delete:hover { background: var(--white); }
 @media (max-width: 600px) { .entry-field.wide { grid-column: span 1; } }
 
 /* ---------- PO expiry by month, and the pie chart ---------- */
 .month-head { display: flex; align-items: center; gap: 8px; }
 .month-head select {
-  font: inherit; font-size: 14px; font-weight: 700; color: var(--dark); background: var(--white);
-  border: 1px solid var(--dark); border-radius: 6px; padding: 2px 8px; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 700; color: var(--text); background: var(--white);
+  border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer;
 }
 /* The months are small cells in a grid (4 across, 3 down): the 3-letter name on top, the count below */
 .month-list { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 6px; font-size: 13px; }
 .month-cell {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 0;
-  background: var(--faint); border: 1px solid var(--light); border-radius: 6px;
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 0;
+  background: var(--white); border: 1px solid var(--line); border-radius: 6px;
 }
-.month-cell.has { background: var(--light); border-color: var(--dark); }
-.month-name { font-weight: 600; font-size: 13px; }
-.month-count { font-weight: 700; font-size: 18px; line-height: 1.1; }
+.month-cell.has { background: var(--white); border: 2px solid var(--line); } /* a month with expiring POs: white with a dark outline */
+.month-name { position: absolute; top: 4px; left: 7px; font-weight: 600; font-size: 12px; line-height: 1; } /* month name in the top-left corner */
+.month-count { font-weight: 700; font-size: 18px; line-height: 1.1; color: var(--text); }
+.month-cell.past .month-count { color: var(--red); } /* a finished month that still has POs: red */
 /* The pie shrinks to whatever height is left in its block, so nothing needs to scroll */
 .pie { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; max-height: none; overflow: visible; }
 .pie svg { flex: 1 1 0; min-height: 0; width: 100%; max-height: 150px; }
 .pie-legend { flex: none; }
 .pie-legend { list-style: none; margin: 0; padding: 0; width: 100%; font-size: 13px; }
 .pie-legend li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-.pie-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--dark); flex: none; }
+.pie-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); flex: none; }
 .pie-pct { margin-left: auto; font-weight: 700; }
 
 .entry-field > span { text-transform: capitalize; }
@@ -283,7 +308,7 @@ td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 .entry-lock { max-width: 420px; }
 #entry-lock-msg { margin: 0 0 8px; font-size: 13px; }
 #entry-lock-msg:empty { display: none; }
-#entry-lock-msg.error { font-weight: 700; border-left: 4px solid var(--dark); padding-left: 8px; }
+#entry-lock-msg.error { font-weight: 700; border-left: 4px solid var(--line); padding-left: 8px; }
 .entry-content { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .btn-lock { margin-left: auto; }
 /* ---------- Excel download buttons ---------- */
@@ -295,7 +320,202 @@ td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 .details { display: flex; flex-direction: column; overflow: hidden; }
 .details-head { flex: none; }
 #details-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
-.details-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 2px solid var(--light); }
+.details-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 2px solid var(--line); }
 #details-download { padding: 3px 12px; font-size: 12px; white-space: nowrap; }
 #details-download-msg { font-size: 12px; font-weight: 700; }
 #details-download-msg:empty { display: none; }
+
+/* ---------- Keyboard (arrow keys): show which option / row is highlighted ---------- */
+.ms-row:focus-within { background: var(--faint); }
+.table-wrap { scroll-padding-top: 34px; scroll-padding-bottom: 36px; } /* keeps the chosen row clear of the pinned header and Total row */
+
+/* ================= Slate Clean theme: the finishing touches (kept together here) ================= */
+body { background: var(--canvas); }
+.sticky-top, .tabs { background: var(--canvas); }
+
+/* Company header: deep slate with white text */
+.top { color: var(--white); border-bottom: 3px solid var(--sand); }
+.top-right { color: #e2e8f0; }
+
+/* "Project Details" banner: soft warm tint, bold rust text, light orange bottom line */
+.page-title { background: #fff7ed; color: #9a3412; font-weight: 700; border-bottom: 2px solid #fed7aa; }
+
+/* Filter sidebar and cards: white with a thin light border */
+.filters { background: var(--white); border-color: var(--line); }
+.panel, .entry-card, .table-wrap { background: var(--white); border-color: var(--line); }
+.filters-title, .panel h3, .entry-card h3 { border-bottom-color: var(--line); }
+
+/* Main buttons and the active tab: deep slate fill, white text */
+.btn, .ms-foot button { background: var(--dark); border-color: var(--dark); color: var(--white); }
+.btn:hover, .ms-foot button:hover { background: var(--head); border-color: var(--head); color: var(--white); }
+.tabs { border-bottom: 3px solid var(--dark); }
+.tab { background: var(--light); color: #334155; border-color: var(--line); }
+.tab:hover { background: #e2e8f0; }
+.tab.active { background: var(--dark); color: var(--white); border-color: var(--dark); }
+
+/* Secondary button (Reset filters): pale fill, slate text, light border */
+#reset { background: var(--dark); color: var(--white); border-color: var(--line); }
+#reset:hover { background:var(--dark); color: var(--white); border-color: var(--line); }
+
+/* Delete button: soft red tint with a red outline */
+.btn-delete { background: #fef2f2; color: var(--red); border: 2px solid var(--red); font-weight: 700; }
+.btn-delete:hover { background: var(--white); color: var(--red); }
+
+/* Table: slate heading, white / very pale rows, blue-tint hover, amber Total row */
+tbody tr:nth-child(odd) { background: #ffffff; }
+tbody tr:nth-child(even) { background: #f8fafc; }
+tbody tr:hover { background: var(--hover); }
+tbody tr.selected { background: var(--select); font-weight: 600; }
+tfoot td { background: #fef3c7; color: #0f172a; font-weight: 700; border-top: 2px solid #f59e0b; }
+
+/* PO Expiry tiles: overdue months get a pale red tint and a red number */
+.month-cell { background: var(--white); }
+.month-cell.has { background: var(--white); border: 2px solid var(--dark); }
+.month-cell.past { background: #fef2f2; }
+.month-count { color: #0f172a; }
+.month-cell.past .month-count { color: #dc2626; }
+
+/* Procurement Status bars: one colour per status on a pale grey track */
+.bar-track { background: #e2e8f0; }
+.bar-not-set { background: #64748b; }
+.bar-completed { background: #16a34a; }
+.bar-in-progress { background: #2563eb; }
+.bar-order-cancelled { background: #dc2626; }
+
+/* Project details box: filled with the deep slate (as asked before), white text */
+.details { background: var(--dark); color: var(--white); border-color: var(--dark); }
+.details .field { border-bottom-color: rgba(255, 255, 255, 0.25); }
+.details .record + .record { border-top-color: rgba(255, 255, 255, 0.4); }
+.details .field .label { opacity: 0.8; }
+.details .details-foot { border-top-color: rgba(255, 255, 255, 0.4); }
+.details #details-close { color: var(--white); }
+.details .btn { background: var(--white); border-color: var(--white); color: var(--dark); font-weight: 600; }
+.details .btn:hover { background: #fed7aa; border-color: #fed7aa; color: var(--dark); }
+
+/* ================= Chart animation ================= */
+.bar { transition: width 0.9s cubic-bezier(0.22, 0.61, 0.36, 1); }
+.pie.animate .pie-legend li { animation: legend-in 0.5s ease both; animation-delay: var(--d, 0s); }
+@keyframes legend-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .bar { transition: none; }
+  .pie.animate .pie-legend li { animation: none; }
+}
+
+/* ================= PO Expiry tiles: hover ================= */
+.month-cell { transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease; }
+.month-cell:hover { transform: translateY(-3px); box-shadow: 0 6px 14px rgba(15, 23, 42, 0.16); background: #eff6ff; border-color: #2563eb; z-index: 1; }
+.month-cell.past:hover { background: #fee2e2; border-color: #dc2626; }          /* overdue month: stronger red tint */
+.month-cell:not(.has):hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(15, 23, 42, 0.10); background: #f8fafc; border-color: var(--line); } /* empty month: only a light touch */
+@media (prefers-reduced-motion: reduce) {
+  .month-cell { transition: none; }
+  .month-cell:hover, .month-cell:not(.has):hover { transform: none; }
+}
+
+/* ================= Table: sortable column titles with an icon ================= */
+th.sortable { cursor: pointer; user-select: none; transition: background-color 0.15s ease; }
+th.sortable:hover, th.sortable[aria-sort="ascending"], th.sortable[aria-sort="descending"] { background: #475569; }
+th.sortable:focus-visible { outline: 2px solid #fed7aa; outline-offset: -2px; }
+.th-in { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; vertical-align: middle; }
+.th-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sort-icon { width: 9px; height: 13px; flex: none; }
+.sort-icon polygon { fill: #ffffff; opacity: 0.35; transition: opacity 0.15s ease; }
+th.sortable:hover .sort-icon polygon { opacity: 0.75; }
+th.sortable[aria-sort="ascending"] .sort-icon polygon.up,
+th.sortable[aria-sort="descending"] .sort-icon polygon.down { opacity: 1; }
+th.sortable[aria-sort="ascending"] .sort-icon polygon.down,
+th.sortable[aria-sort="descending"] .sort-icon polygon.up { opacity: 0.2; }
+@media (prefers-reduced-motion: reduce) { th.sortable, .sort-icon polygon { transition: none; } }
+
+/* ================= Buttons: hover and press animations ================= */
+.btn, .ms-foot button, .ms-button, .tab, #details-close {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.btn { position: relative; overflow: hidden; }
+
+/* Main buttons: lift with a soft shadow, and a light shine sweeps across */
+.btn:hover:not(:disabled), .ms-foot button:hover:not(:disabled) {
+  transform: translateY(-2px); box-shadow: 0 6px 14px rgba(15, 23, 42, 0.22);
+}
+.btn::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 60%; pointer-events: none;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+  transform: translateX(-120%);
+}
+.btn:hover:not(:disabled)::after { transform: translateX(220%); transition: transform 0.7s ease; }
+
+/* Pressed: sinks back down a little */
+.btn:active:not(:disabled), .ms-foot button:active:not(:disabled) {
+  transform: translateY(0) scale(0.97); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25); transition-duration: 0.06s;
+}
+.btn:disabled { cursor: not-allowed; opacity: 0.55; }
+
+/* Delete button: the shadow is red */
+.btn-delete:hover:not(:disabled) { box-shadow: 0 6px 14px rgba(220, 38, 38, 0.28); }
+
+/* Filter dropdown buttons: border darkens and a soft shadow appears */
+.ms-button:hover { border-color: #64748b; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
+.ms-button:active { transform: scale(0.99); }
+
+/* Tabs: an orange line slides in under the tab you point at */
+.tab:not(.active):hover { box-shadow: inset 0 -3px 0 #fed7aa; }
+
+/* Close button (x) of the details box: turns a quarter turn on a soft circle */
+#details-close { border-radius: 50%; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+#details-close:hover { background: rgba(255, 255, 255, 0.18); transform: rotate(90deg) scale(1.1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .ms-foot button, .ms-button, .tab, #details-close { transition: none; }
+  .btn::after { display: none; }
+  .btn:hover:not(:disabled), .ms-foot button:hover:not(:disabled), .btn:active:not(:disabled),
+  .ms-foot button:active:not(:disabled), #details-close:hover, .ms-button:active { transform: none; }
+}
+/* ================= Download buttons: a minimal download icon with the word "Download" ================= */
+#table-download, #details-download {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 28px; padding: 0 12px; gap: 6px; font-size: 12px; white-space: nowrap;
+}
+.dl-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn.busy .dl-icon { animation: dl-bob 0.8s ease-in-out infinite; }
+@keyframes dl-bob { 0%, 100% { transform: translateY(-1.5px); } 50% { transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) { .btn.busy .dl-icon { animation: none; } }
+
+/* ================= Total row: small rupee icon before each money total ================= */
+.total-val { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; max-width: 100%; }
+.total-val > span { overflow: hidden; text-overflow: ellipsis; }
+.rupee-icon { width: 11px; height: 11px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* ================= Total row: click a total to open the whole figure inside its own cell ================= */
+tfoot td.total-open { overflow: visible; z-index: 6; }
+tfoot td.total-open .total-val {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  max-width: none; white-space: nowrap;
+  padding: 3px 8px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.3);
+}
+tfoot td.total-open .total-val > span { overflow: visible; text-overflow: clip; }
+tfoot td.num { cursor: pointer; }
+
+/* ================= Filters heading: small funnel icon before the word ================= */
+.filters-title { display: flex; align-items: center; gap: 6px; }
+.filter-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ================= Ask in plain words (in the tab bar, on the right) ================= */
+.ask { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; align-self: center; margin-bottom: 4px; }
+.ask-msg { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-msg:empty { display: none; }
+.ask-msg.error { font-weight: 700; color: var(--red); }
+#ask-input {
+  flex: none; width: 360px; max-width: 45%; height: 28px; padding: 0 10px; font-size: 13px; color: var(--text);
+  background: var(--white); border: 1px solid var(--line); border-radius: 6px;
+}
+#ask-input:focus { outline: 2px solid var(--dark); outline-offset: 0; }
+#ask-btn { height: 28px; padding: 0 14px; font-size: 12px; flex: none; }
+@media (max-width: 900px) {
+  .tabs { flex-wrap: wrap; }
+  .ask { flex-basis: 100%; padding-bottom: 4px; }
+  #ask-input { width: auto; max-width: none; flex: 1 1 auto; }
+}
+
+/* ================= Table: the Total row always stays at the bottom of the box ================= */
+/* An empty filler row (built by app.js) takes up the free space, so the Total row never floats up under a few rows */
+#fill-body tr, #fill-body td { background: transparent; cursor: default; pointer-events: none; }
+#fill-body td { height: 0; padding: 0; line-height: 0; border-bottom: none; }

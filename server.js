@@ -50,12 +50,35 @@ const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 
 // 1) Serve the web page files from the "public" folder, and understand JSON
 //    sent by the page (the ticked dropdown values can be a long list).
+// Security headers on every answer: stop the browser guessing file types, stop other sites from
+// showing this page inside a frame, and only allow scripts / images / data from this same address
+// (plus the Google Fonts used for the letters).
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; '),
+  });
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json({ limit: '5mb' }));
 
 // 2) API: which columns the main table should show.
 app.get('/api/config', (req, res) => {
-  res.json({ years: config.yearTables.map((t) => t.year), listColumns: config.listColumns, columns: config.columns, totalColumn: config.totalColumn, statusColumn: config.statusColumn, statusBars: config.statusBars, maxRows: config.maxRows });
+  res.json({ years: config.yearTables.map((t) => t.year), listColumns: config.listColumns, columns: config.columns, totalColumn: config.totalColumn, statusColumn: config.statusColumn, statusBars: config.statusBars, maxRows: config.maxRows, hideFields: config.hideFields || [] });
 });
 
 // 3) API: the dropdown options, taken from the database.
@@ -226,12 +249,16 @@ app.post('/api/entry/delete', wrap(async (req, res) => {
 
 // If anything goes wrong, answer with a short error message.
 app.use((err, req, res, next) => {
-  console.error('Request failed:', err.message);
-  let message = err.message;
-  if (err.code === 'ER_TABLEACCESS_DENIED_ERROR' || err.code === 'ER_DBACCESS_DENIED_ERROR') {
+  console.error('Request failed:', err.message); // the full detail stays in this black window only
+  // Wrong data sent to the server (for example broken JSON) is the sender's mistake: 4xx, not 500.
+  const clientError = !err.isUser && err.status >= 400 && err.status < 500;
+  let message;
+  if (err.isUser) message = err.message; // written for the person using the page
+  else if (clientError) message = err.status === 413 ? 'That request is too big.' : 'The data sent to the server was not valid.';
+  else if (err.code === 'ER_TABLEACCESS_DENIED_ERROR' || err.code === 'ER_DBACCESS_DENIED_ERROR') {
     message = 'Your MySQL user is not allowed to change data. It needs INSERT, UPDATE and DELETE permission on the database.';
-  }
-  res.status(err.isUser ? 400 : 500).json({ error: message });
+  } else message = 'Something went wrong on the server. Look at the black terminal window for the details.'; // no internal details sent to the browser
+  res.status(err.isUser ? 400 : clientError ? err.status : 500).json({ error: message });
 });
 
 // Before starting, check the database, every year table and the names in
@@ -241,10 +268,11 @@ async function checkSetup() {
   try {
     const needed = [
       ...Object.values(config.columns),
-      ...config.listColumns.map((c) => c.column),
+      ...config.listColumns.filter((c) => !c.computed).map((c) => c.column),
+      config.billedColumn, // (only set when a column is "computed" in config.js)
       config.totalColumn,
       config.statusColumn,
-    ].filter((n) => n !== config.columns.year);
+    ].filter((n) => n && n !== config.columns.year);
 
     for (const entry of config.yearTables) {
       currentTable = entry.table;

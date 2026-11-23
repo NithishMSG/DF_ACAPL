@@ -146,6 +146,38 @@ function buildMultiSelect(filter) {
   // Typing in the search box narrows the list of options.
   box.search.addEventListener('input', () => renderDropdown(filter));
 
+  // Arrow keys: on the closed button Down/Up opens the list; inside the list Down/Up move
+  // through Search, Select all, every option, Clear and Done. Enter ticks/unticks the option
+  // that is highlighted. Escape closes the list.
+  box.button.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    if (box.panel.classList.contains('hidden')) box.button.click(); // opens and focuses Search
+    else box.search.focus();
+  });
+  box.panel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeAllPanels();
+      box.button.focus();
+      return;
+    }
+    const items = [
+      box.search, box.allBox,
+      ...box.list.querySelectorAll('input[type="checkbox"]'),
+      ...box.panel.querySelectorAll('.ms-foot button'),
+    ];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = items[Math.min(items.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) { next.focus(); next.scrollIntoView({ block: 'nearest' }); }
+    } else if (e.key === 'Enter' && document.activeElement.type === 'checkbox') {
+      e.preventDefault();
+      document.activeElement.click(); // same as ticking it with the mouse
+    }
+  });
+
   // Tick or untick one option.
   box.list.addEventListener('change', (e) => {
     const value = e.target.value;
@@ -192,6 +224,7 @@ function renderDropdown(filter) {
   const shown = visibleOptions(filter);
 
   const scrollTop = box.list.scrollTop;
+  const focused = box.list.contains(document.activeElement) ? document.activeElement.value : null;
   box.list.innerHTML = '';
   const fragment = document.createDocumentFragment();
   shown.forEach((value) => {
@@ -214,6 +247,10 @@ function renderDropdown(filter) {
     box.list.appendChild(empty);
   }
   box.list.scrollTop = scrollTop;
+  if (focused !== null) { // the list was redrawn: put the keyboard focus back on the same option
+    const again = [...box.list.querySelectorAll('input[type="checkbox"]')].find((i) => i.value === focused);
+    if (again) again.focus({ preventScroll: true });
+  }
 
   const tickedShown = shown.filter((v) => chosen.has(v)).length;
   box.allBox.checked = shown.length > 0 && tickedShown === shown.length;
@@ -266,7 +303,7 @@ async function refresh() {
 
     const data = await postJSON('/api/projects', filters);
     if (ticket !== refreshTicket) return;
-    renderTable(data.rows, data.count, data.total);
+    renderTable(data.rows, data.count, data.totals);
     renderPanels(data);
   } catch (err) {
     setStatus('Could not load data: ' + err.message, true);
@@ -316,27 +353,123 @@ function renderHeader() {
   const row = document.createElement('tr');
   settings.listColumns.forEach((c) => {
     const th = document.createElement('th');
-    th.textContent = c.label;
+    th.className = 'sortable' + (c.type === 'money' ? ' num' : ''); // money columns are right-aligned
+    th.dataset.column = c.column;
+    th.tabIndex = 0; // reachable with the keyboard
+    th.setAttribute('aria-sort', 'none');
+    const inner = document.createElement('span');
+    inner.className = 'th-in';
+    const label = document.createElement('span');
+    label.className = 'th-label';
+    label.textContent = c.label;
+    inner.append(label, sortIcon());
+    th.appendChild(inner);
+    th.addEventListener('click', () => toggleSort(c.column));
+    th.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(c.column); }
+    });
     row.appendChild(th);
   });
   el.thead.innerHTML = '';
   el.thead.appendChild(row);
+  updateSortMarks();
 }
 
-function renderTable(rows, count, total) {
+// ---------- Sorting the table (click a column title) ----------
+// 1st click: A to Z (smallest first). 2nd click: Z to A (biggest first). 3rd click: back to the normal order.
+let sortState = { column: null, dir: 'asc' };
+let loaded = { rows: [], count: 0, totals: {} }; // the rows last received from the server
+
+// Two small triangles (up and down); the one that is active is drawn solid white.
+function sortIcon() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'sort-icon');
+  svg.setAttribute('viewBox', '0 0 10 14');
+  svg.setAttribute('aria-hidden', 'true');
+  [['up', '5,0 10,5.5 0,5.5'], ['down', '5,14 10,8.5 0,8.5']].forEach(([name, points]) => {
+    const p = document.createElementNS(NS, 'polygon');
+    p.setAttribute('class', name);
+    p.setAttribute('points', points);
+    svg.appendChild(p);
+  });
+  return svg;
+}
+
+function updateSortMarks() {
+  el.thead.querySelectorAll('th').forEach((th) => {
+    const on = th.dataset.column === sortState.column;
+    th.setAttribute('aria-sort', on ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    th.title = !on ? 'Click to sort A to Z' : sortState.dir === 'asc' ? 'Sorted A to Z. Click to sort Z to A' : 'Sorted Z to A. Click to remove the sort';
+  });
+}
+
+function toggleSort(column) {
+  hideFull();
+  if (sortState.column !== column) sortState = { column, dir: 'asc' };
+  else if (sortState.dir === 'asc') sortState = { column, dir: 'desc' };
+  else sortState = { column: null, dir: 'asc' };
+  updateSortMarks();
+  renderTable(loaded.rows, loaded.count, loaded.totals);
+}
+
+// A sorted copy of the rows. Empty cells always go to the bottom; numbers are compared as numbers
+// and text with natural order (ACAPL/2 comes before ACAPL/10). Equal rows keep their old order.
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+function sortedRows(rows) {
+  const col = sortState.column && settings.listColumns.find((c) => c.column === sortState.column);
+  if (!col) return rows;
+  const dir = sortState.dir === 'desc' ? -1 : 1;
+  const empty = (v) => v === null || v === undefined || String(v).trim() === '';
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      const x = a.r[col.column];
+      const y = b.r[col.column];
+      const ex = empty(x);
+      const ey = empty(y);
+      if (ex || ey) return ex === ey ? a.i - b.i : ex ? 1 : -1;
+      const d = col.type === 'money' ? Number(x) - Number(y) : collator.compare(String(x).trim(), String(y).trim());
+      return d ? d * dir : a.i - b.i;
+    })
+    .map((o) => o.r);
+}
+
+// A small line-drawn rupee sign (inline SVG, so it looks the same on every computer and font).
+function rupeeIcon() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'rupee-icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  ['M6 3h12', 'M6 8h12', 'm6 13 8.5 8', 'M6 13h3', 'M9 13c6.667 0 6.667-10 0-10'].forEach((d) => {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    svg.appendChild(p);
+  });
+  return svg;
+}
+
+function renderTable(rows, count, totals) {
+  loaded = { rows, count, totals };
   el.tbody.innerHTML = '';
   const fragment = document.createDocumentFragment();
 
-  rows.forEach((row) => {
+  sortedRows(rows).forEach((row) => {
     const tr = document.createElement('tr');
     tr.tabIndex = 0; // lets keyboard users reach the row
+    if (row === selectedRow) tr.classList.add('selected'); // keeps the clicked project marked after sorting
     settings.listColumns.forEach((c) => {
       const td = document.createElement('td');
       const full = formatValue(row[c.column], c.type);
-      if (full.length > MAX_CHARS) {
+      if (c.type === 'money') td.className = 'num';
+      // The ACA Ref No and the money columns are never cut: a cut number or ref could be misread.
+      const neverCut = c.type === 'money' || c.column === settings.columns.acaRef;
+      if (neverCut) td.title = full; // the column is narrow, so the full text is also shown on hover
+      if (full.length > MAX_CHARS && !neverCut) {
         // Show the first 13 characters and "..."; the full text appears on hover or click.
         td.textContent = full.slice(0, MAX_CHARS) + '...';
-        td.className = 'long';
+        td.className += ' long';
         td.addEventListener('mouseenter', () => showFull(td, full));
         td.addEventListener('mouseleave', hideFull);
         td.addEventListener('click', () => showFull(td, full));
@@ -347,7 +480,19 @@ function renderTable(rows, count, total) {
     });
     const open = () => showDetails(row, tr);
     tr.addEventListener('click', open);
-    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    tr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { open(); return; }
+      // Up / Down / Home / End move to another row and select it (details open for it).
+      const all = el.tbody.querySelectorAll('tr');
+      let target = null;
+      if (e.key === 'ArrowDown') target = tr.nextElementSibling;
+      else if (e.key === 'ArrowUp') target = tr.previousElementSibling;
+      else if (e.key === 'Home') target = all[0];
+      else if (e.key === 'End') target = all[all.length - 1];
+      else return;
+      e.preventDefault(); // do not scroll the whole page
+      if (target) { target.focus(); target.click(); }
+    });
     fragment.appendChild(tr);
   });
   el.tbody.appendChild(fragment);
@@ -357,8 +502,16 @@ function renderTable(rows, count, total) {
   settings.listColumns.forEach((c, i) => {
     const td = document.createElement('td');
     if (i === 0) td.textContent = 'Total';
-    if (c.column === settings.totalColumn) {
-      td.textContent = total.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    if (c.type === 'money') { // one sum under every money column (Value, Billed Value, Unbilled Value)
+      td.className = 'num';
+      const figure = ((totals || {})[c.column] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+      const wrap = document.createElement('span'); // a small rupee icon, then the figure
+      wrap.className = 'total-val';
+      const number = document.createElement('span');
+      number.textContent = figure;
+      wrap.append(rupeeIcon(), number);
+      td.appendChild(wrap);
+      td.title = '₹ ' + figure; // full figure on hover
     }
     foot.appendChild(td);
   });
@@ -397,13 +550,38 @@ function describeScope(data) {
   return n + ' project' + (n === 1 ? '' : 's') + ' selected';
 }
 
+// ---------- Chart animation ----------
+// Bars grow from 0 when the page opens, and glide from their old length to the new one when
+// a filter changes. Clicking a table row does NOT replay anything. People who switched on
+// "reduce motion" in Windows get no animation at all.
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = 'cubic-bezier(0.22, 0.61, 0.36, 1)'; // quick start, soft landing
+const BAR_STAGGER = 80;                            // each bar starts 80 ms after the one above
+
+// Counts a number up (or down) to its new value.
+function countTo(span, to, ms, delay) {
+  cancelAnimationFrame(span._raf);
+  const from = Number(span.textContent) || 0;
+  if (reduceMotion.matches || from === to) { span.textContent = to; return; }
+  const t0 = performance.now() + delay;
+  const step = (now) => {
+    const t = Math.min(1, Math.max(0, (now - t0) / ms));
+    span.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - t, 3)));
+    if (t < 1) span._raf = requestAnimationFrame(step);
+  };
+  span._raf = requestAnimationFrame(step);
+}
+
+let barRows = []; // the bars currently on the page: { status, bar, num }
+
 // "selected" is the clicked table row, if any: the chart then shows that project.
 function renderPanels(data, selected) {
+  const fresh = data !== lastData; // true when new figures arrived (page opened or filter applied)
   lastData = data;
   const statusKey = settings.statusColumn;
   const selStatus = selected ? tidyStatus(selected[statusKey]) : null;
   el.chartFor.textContent = selected
-    ? 'Selected project ' + selected[settings.columns.acaRef] + ' — procurement status: ' + selStatus + ' (highlighted in orange)'
+    ? 'Selected project ' + selected[settings.columns.acaRef] + ' \u2014 procurement status: ' + selStatus + ' (outlined)'
     : describeScope(data);
   // Bar chart: one bar per status, "Not set" for projects with no status.
   // The bars are fixed (listed in config.js): every one is always shown, with 0 if
@@ -413,27 +591,44 @@ function renderPanels(data, selected) {
   const names = settings.statusBars || ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'];
   const counts = names.map((name) => ({ status: name, n: found.get(name.toLowerCase()) || 0 }));
   const max = Math.max(1, ...counts.map((c) => c.n));
-  el.chart.innerHTML = '';
-  counts.forEach((c) => {
-    const row = document.createElement('div');
-    row.className = 'bar-row';
-    const label = document.createElement('span');
-    label.className = 'bar-label';
-    label.textContent = c.status;
-    label.title = c.status;
-    const track = document.createElement('div');
-    track.className = 'bar-track';
-    const bar = document.createElement('div');
-    bar.className = 'bar' + (c.status === 'Not set' ? ' bar-empty' : '') + (selStatus && c.status.toLowerCase() === selStatus.toLowerCase() ? ' bar-selected' : '');
-    bar.style.width = (c.n === 0 ? 0 : Math.max(2, (c.n / max) * 100)) + '%';
-    track.appendChild(bar);
-    const num = document.createElement('span');
-    num.className = 'bar-num';
-    num.textContent = c.n;
-    row.append(label, track, num);
-    el.chart.appendChild(row);
+
+  // The bars are built once and then only resized, so the browser can animate the change.
+  const built = barRows.length === counts.length && barRows.every((r, i) => r.status === counts[i].status);
+  if (!built) {
+    el.chart.innerHTML = '';
+    barRows = counts.map((c) => {
+      const row = document.createElement('div');
+      row.className = 'bar-row';
+      const label = document.createElement('span');
+      label.className = 'bar-label';
+      label.textContent = c.status;
+      label.title = c.status;
+      const track = document.createElement('div');
+      track.className = 'bar-track';
+      const bar = document.createElement('div');
+      bar.className = 'bar bar-' + c.status.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      bar.style.width = '0%'; // start empty, then grow
+      track.appendChild(bar);
+      const num = document.createElement('span');
+      num.className = 'bar-num';
+      num.textContent = '0';
+      row.append(label, track, num);
+      el.chart.appendChild(row);
+      return { status: c.status, bar, num };
+    });
+    void el.chart.offsetWidth; // lets the browser see the empty bars before they grow
+  }
+  counts.forEach((c, i) => {
+    const r = barRows[i];
+    const delay = fresh || !built ? i * BAR_STAGGER : 0;
+    r.bar.style.transitionDelay = delay + 'ms';
+    r.bar.style.width = (c.n === 0 ? 0 : Math.max(2, (c.n / max) * 100)) + '%';
+    r.bar.classList.toggle('bar-selected', Boolean(selStatus && c.status.toLowerCase() === selStatus.toLowerCase()));
+    if (fresh || !built) countTo(r.num, c.n, 800, delay);
+    else r.num.textContent = c.n;
   });
 
+  if (fresh) renderPie(PIE_DATA, true); // the pie sweeps in again whenever new figures arrive
   renderMonths(data.rows);
 }
 
@@ -478,10 +673,13 @@ function renderMonths(rows) {
   if (monthYear) el.expiryYear.value = monthYear;
 
   const counts = perYear.get(monthYear) || Array(12).fill(0);
+  // Months that have already finished (before the current month) show their number in red.
+  const now = new Date();
+  const isPast = (i) => Number(monthYear) < now.getFullYear() || (Number(monthYear) === now.getFullYear() && i < now.getMonth());
   el.monthList.innerHTML = '';
   MONTHS.forEach((name, i) => {
     const cell = document.createElement('div');
-    cell.className = 'month-cell' + (counts[i] > 0 ? ' has' : '');
+    cell.className = 'month-cell' + (counts[i] > 0 ? ' has' : '') + (counts[i] > 0 && isPast(i) ? ' past' : '');
     cell.title = `${name}: ${counts[i]} PO${counts[i] === 1 ? '' : 's'} expiring`;
     const label = document.createElement('span');
     label.className = 'month-name';
@@ -506,9 +704,9 @@ const PIE_DATA = [
   { label: 'Sample C', value: 20 },
   { label: 'Sample D', value: 10 },
 ];
-const PIE_COLORS = ['#00008b', '#5662b8', '#acc4e6', '#d6e2f3'];
+const PIE_COLORS = ['#1e3a8a', '#ea580c', '#0d9488', '#d97706', '#6366f1'];
 
-function renderPie(items) {
+function renderPie(items, animate) {
   const total = items.reduce((sum, item) => sum + item.value, 0);
   el.pie.innerHTML = '';
   if (!total) { el.pie.textContent = 'No data.'; return; }
@@ -519,6 +717,8 @@ function renderPie(items) {
   svg.setAttribute('aria-label', 'Pie chart');
   const legend = document.createElement('ul');
   legend.className = 'pie-legend';
+  const group = document.createElementNS(NS, 'g'); // all slices live in this group
+  svg.appendChild(group);
   let angle = -Math.PI / 2; // start at the top
   items.forEach((item, i) => {
     const slice = (item.value / total) * Math.PI * 2;
@@ -536,7 +736,7 @@ function renderPie(items) {
     shape.setAttribute('fill', color);
     shape.setAttribute('stroke', '#ffffff');
     shape.setAttribute('stroke-width', 1);
-    svg.appendChild(shape);
+    group.appendChild(shape);
     angle += slice;
 
     const li = document.createElement('li');
@@ -548,15 +748,41 @@ function renderPie(items) {
     const pct = document.createElement('span');
     pct.className = 'pie-pct';
     pct.textContent = Math.round((item.value / total) * 100) + '%';
+    li.style.setProperty('--d', (0.3 + i * 0.1).toFixed(2) + 's'); // legend rows fade in one by one
     li.append(swatch, name, pct);
     legend.appendChild(li);
   });
   el.pie.append(svg, legend);
+
+  // Sweep: a hidden ring grows clockwise from the top and uncovers the slices as it goes.
+  const animating = Boolean(animate) && !reduceMotion.matches && typeof group.animate === 'function';
+  el.pie.classList.toggle('animate', animating);
+  if (animating) {
+    const defs = document.createElementNS(NS, 'defs');
+    const mask = document.createElementNS(NS, 'mask');
+    mask.setAttribute('id', 'pie-reveal');
+    mask.setAttribute('maskUnits', 'userSpaceOnUse');
+    ['x', 'y'].forEach((n) => mask.setAttribute(n, 0));
+    ['width', 'height'].forEach((n) => mask.setAttribute(n, 100));
+    const ring = document.createElementNS(NS, 'circle');
+    ring.setAttribute('cx', 50); ring.setAttribute('cy', 50); ring.setAttribute('r', 25);
+    ring.setAttribute('fill', 'none'); ring.setAttribute('stroke', '#fff'); ring.setAttribute('stroke-width', 50);
+    ring.setAttribute('pathLength', 100); ring.setAttribute('stroke-dasharray', '100 100');
+    ring.setAttribute('stroke-dashoffset', 100);
+    ring.setAttribute('transform', 'rotate(-90 50 50)');
+    mask.appendChild(ring);
+    defs.appendChild(mask);
+    svg.prepend(defs);
+    group.setAttribute('mask', 'url(#pie-reveal)');
+    const sweep = ring.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: 1000, easing: EASE, fill: 'forwards' });
+    sweep.onfinish = () => group.removeAttribute('mask'); // finished: remove the mask so edges stay crisp
+  }
 }
-renderPie(PIE_DATA);
 
 // ---------- Details panel ----------
+let detailsTicket = 0; // lets a late answer be ignored when you move quickly with the arrow keys
 async function showDetails(row, tr) {
+  const ticket = ++detailsTicket;
   selectedRow = row;
   document.querySelectorAll('tbody tr.selected').forEach((r) => r.classList.remove('selected'));
   tr.classList.add('selected');
@@ -574,11 +800,14 @@ async function showDetails(row, tr) {
 
   try {
     const data = await getJSON('/api/project?' + query);
+    if (ticket !== detailsTicket) return;
     el.detailsBody.innerHTML = '';
     data.rows.forEach((record) => {
       const box = document.createElement('div');
       box.className = 'record';
+      const hidden = (settings.hideFields || []).map((h) => String(h).toLowerCase());
       Object.entries(record).forEach(([name, value]) => {
+        if (hidden.includes(name.toLowerCase())) return; // internal fields (config.js hideFields)
         const text = formatValue(value);
         if (text === '') return; // hide empty fields
         const field = document.createElement('div');
@@ -596,6 +825,7 @@ async function showDetails(row, tr) {
     });
     if (data.rows.length === 0) el.detailsBody.textContent = 'No details found.';
   } catch (err) {
+    if (ticket !== detailsTicket) return;
     el.detailsBody.textContent = 'Could not load details: ' + err.message;
   }
 }
@@ -609,9 +839,8 @@ el.detailsClose.addEventListener('click', () => {
 // ---------- Excel downloads ----------
 // Asks the server for an .xlsx file and saves it. The file name comes from the server.
 async function downloadExcel(url, fetchOptions, fallbackName, button, showError) {
-  const oldText = button.textContent;
   button.disabled = true;
-  button.textContent = 'Preparing...';
+  button.classList.add('busy'); // the icon bobs up and down while the file is being prepared
   showError('');
   try {
     const response = await fetch(url, fetchOptions);
@@ -633,7 +862,7 @@ async function downloadExcel(url, fetchOptions, fallbackName, button, showError)
     showError('Could not download: ' + err.message);
   } finally {
     button.disabled = false;
-    button.textContent = oldText;
+    button.classList.remove('busy');
   }
 }
 
@@ -888,10 +1117,10 @@ function entryReset() {
   entrySetMode('new');
 }
 
-// The ACA Ref No suggestions for the chosen year.
+// The ACA Ref No suggestions (from ALL years, so any project can be found from here).
 async function entryLoadRefs() {
   try {
-    const data = await postJSON('/api/options', { year: [entryUI.year.value] });
+    const data = await postJSON('/api/options', {});
     entryUI.refs.innerHTML = '';
     data.acaRef.forEach((ref) => {
       const opt = document.createElement('option');
@@ -934,9 +1163,24 @@ async function entryAdd() {
   }
 }
 
+// When an ACA Ref No is typed or picked, switch the Year box to the year that project belongs to.
+// If the same ref exists in several years, the year already chosen is kept when it is one of them.
+async function entrySyncYear(ref) {
+  if (!ref) return;
+  try {
+    const data = await postJSON('/api/options', { acaRef: [ref] });
+    const years = data.year || [];
+    if (years.length === 0 || years.includes(entryUI.year.value)) return; // unknown ref (new project) or already right
+    entryUI.year.value = years[0]; // newest year first
+    await entryBuildFields();      // the form boxes follow the year's table
+    if (years.length > 1) entryMessage(`${ref} exists in ${years.join(', ')}. Showing ${years[0]}; change the Year box to pick another.`);
+  } catch (err) { /* the Load button shows any real problem */ }
+}
+
 async function entryLoad() {
   const ref = entryUI.ref.value.trim();
   if (!ref) { entryMessage('Type or pick an ACA Ref No first.', true); return false; }
+  await entrySyncYear(ref);
   try {
     const data = await getJSON(
       '/api/entry/load?year=' + encodeURIComponent(entryUI.year.value) + '&acaRef=' + encodeURIComponent(ref)
@@ -986,6 +1230,8 @@ entryUI.update.addEventListener('click', entryUpdate);
 entryUI.del.addEventListener('click', entryDelete);
 entryUI.load.addEventListener('click', entryLoad);
 entryUI.ref.addEventListener('keydown', (e) => { if (e.key === 'Enter') entryLoad(); });
+// Picking a ref from the list (or leaving the box after typing) updates the Year box straight away.
+entryUI.ref.addEventListener('change', () => entrySyncYear(entryUI.ref.value.trim()));
 entryUI.clear.addEventListener('click', () => { entryReset(); entryMessage(''); });
 entryUI.year.addEventListener('change', async () => {
   await entryBuildFields();

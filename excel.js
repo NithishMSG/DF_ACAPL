@@ -37,17 +37,17 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <fonts count="3">
 <font><sz val="11"/><name val="Calibri"/></font>
 <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
-<font><b/><sz val="11"/><color rgb="FF00008B"/><name val="Calibri"/></font>
+<font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
 </fonts>
 <fills count="4">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF00008B"/><bgColor indexed="64"/></patternFill></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FFACC4E6"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF334155"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
 <borders count="2">
 <border><left/><right/><top/><bottom/><diagonal/></border>
-<border><left style="thin"><color rgb="FFACC4E6"/></left><right style="thin"><color rgb="FFACC4E6"/></right><top style="thin"><color rgb="FFACC4E6"/></top><bottom style="thin"><color rgb="FFACC4E6"/></bottom><diagonal/></border>
+<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="9">
@@ -181,7 +181,7 @@ function tableWorkbook(data) {
   });
   // Total row (covers every project that matches the filters)
   rows.push(cols.map((c, i) => {
-    if (c.column === config.totalColumn) return { v: Number(data.total) || 0, s: S.totalMoney };
+    if (c.type === 'money') return { v: Number((data.totals || {})[c.column] ?? (c.column === config.totalColumn ? data.total : 0)) || 0, s: S.totalMoney };
     return { v: i === 0 ? 'Total' : '', s: S.totalLabel };
   }));
   const widths = cols.map((c, i) => {
@@ -196,7 +196,9 @@ function projectWorkbook(records) {
   const rows = [[{ v: 'Field', s: S.header }, { v: 'Value', s: S.header }]];
   records.forEach((record, i) => {
     if (i > 0) rows.push([{ v: '', s: 0 }, { v: '', s: 0 }]); // blank line between records
+    const hidden = (config.hideFields || []).map((h) => String(h).toLowerCase());
     Object.entries(record).forEach(([name, raw]) => {
+      if (hidden.includes(name.toLowerCase())) return; // internal fields (config.js hideFields)
       const text = nice(raw);
       if (text === '') return; // empty fields are left out, like in the details box
       const value = name === config.totalColumn && isNumber(raw)

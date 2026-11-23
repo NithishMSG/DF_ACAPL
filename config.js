@@ -28,17 +28,18 @@ module.exports = {
   // EVERY year table. width is the column width in pixels. type: 'money'
   // shows Indian number format (12,34,567) and is the column that is totalled.
   listColumns: [
-    { column: 'aca_ref_no',             label: 'ACA Ref No',       width: 125 },
-    { column: 'year',                   label: 'Year',             width: 70 },
-    { column: 'project_responsibility', label: 'Project Incharge', width: 120 },
-    { column: 'customer_name',          label: 'Customer',         width: 135 },
-    { column: 'project_details',        label: 'Project Details',  width: 135 },
-    { column: 'value_inr',              label: 'Value (INR)',      width: 130, type: 'money' },
-    // This column must exist in EVERY year table (it is called billed_unbilled in MySQL).
-    { column: 'billed_unbilled',        label: 'Billed/Unbilled',  width: 130 },
+    { column: 'aca_ref_no',             label: 'ACA Ref No',       width: 120 },
+    { column: 'year',                   label: 'Year',             width: 72 },
+    { column: 'project_responsibility', label: 'Project Incharge', width: 128 },
+    { column: 'customer_name',          label: 'Customer',         width: 102 },
+    { column: 'project_details',        label: 'Project Details',  width: 118 },
+    { column: 'value_inr',              label: 'Value (INR)',      width: 120, type: 'money' },
+    // These two are real MySQL columns (they must exist in EVERY year table).
+    { column: 'billed_value_inr',       label: 'Billed Val',     width: 118, type: 'money' },
+    { column: 'unbilled_inr',           label: 'Unbilled Val',   width: 118, type: 'money' },
   ],
 
-  // The column added up in the Total row under the table
+  // The main money column. The Total row adds up this column AND every other column with type: 'money'
   totalColumn: 'value_inr',
 
   // Extra columns added to the right of the table in the Excel download of the whole table
@@ -59,4 +60,14 @@ module.exports = {
 
   // Safety limit: the most rows sent to the page at once
   maxRows: 5000,
+
+  // "Ask in plain words" box. First the program itself looks for real names, months and dates in the
+  // question (instant). Only when it finds nothing, a small AI model (Ollama) running on THIS computer
+  // is asked to help. Nothing leaves this computer, and the AI never reads or changes the database.
+  ollama: {
+    url: 'http://127.0.0.1:11434',  // where Ollama listens (the default)
+    model: 'llama3.2:3b',           // must match the name shown by:  ollama list
+    timeoutMs: 180000,               // give up on the AI after this many milliseconds
+    fallback: true,                 // false = never use the AI, only the instant matching
+  },
 };
