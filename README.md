@@ -5,7 +5,10 @@ A web app that runs on your own computer. It reads the project backlog from a My
 ## What it does
 
 - **Projects table** with filters for ACA Ref No, Year, Project Incharge, Customer, Procurement Status, Amount (Value / Billed / Unbilled) and PO Expiry Date. Click a row to see its details. Click a column title to sort. The Total row adds up all matching projects.
-- **Charts:** PO expiry count per month, Procurement Status bars, and a pie chart (sample data for now).
+- **Charts** (the bar chart and pie chart are drawn with [Chart.js](https://www.chartjs.org)):
+  - **PO Expiry:** the number of POs expiring in each month of the chosen year.
+  - **Procurement Status:** bars that follow the filters, with the count at the end of each bar. Point at a bar to see its count and percentage. **Click a bar to filter the table by that status** (click it again to remove the filter). Clicking a table row outlines that project's status bar.
+  - **Pie chart:** sample data for now. Point at a slice, or at a line in the legend, to see its value and percentage.
 - **Excel download:** the whole filtered table, or one selected project.
 - **Ask in plain words:** type a question and the filters fill in by themselves, for example:
   - `completed projects`
@@ -22,9 +25,13 @@ A web app that runs on your own computer. It reads the project backlog from a My
 
 ## Set up
 
-1. Open a terminal in the project folder and install the packages:
+1. Open a terminal in the project folder and install the packages (this also installs Chart.js):
    ```
    npm install
+   ```
+   If `package.json` does not list Chart.js yet, run this once instead:
+   ```
+   npm install dotenv express mysql2 chart.js@4.4.7
    ```
 2. Create a file named `.env` in the project folder (copy `.env.example` and fill in your values):
    ```
@@ -62,8 +69,12 @@ On start, the server checks the database and every year table. If a column name 
 
 ```
 .env             your passwords (never uploaded)
+.gitignore       lists what git must not upload (.env, node_modules)
+package.json     the packages the app needs (dotenv, express, mysql2, chart.js)
+node_modules/    the installed packages (made by npm install, never uploaded)
 config.js        table and column names, widths, status bars
-server.js        web server, Entry password and lock, Excel routes, /api/ask
+server.js        web server, Entry password and lock, Excel routes, /api/ask,
+                 and /vendor (serves Chart.js from node_modules)
 queries.js       all database queries (view, filter, add, edit, delete)
 ask.js           turns a typed question into filters
 excel.js         builds the .xlsx download files
@@ -71,7 +82,7 @@ public/
   index.html     the page
   style.css      colours and layout
   font.css       the font
-  app.js         everything the page does
+  app.js         everything the page does, including the charts
   logo.png       company logo
 ```
 
@@ -92,6 +103,7 @@ Ask works fully offline. It uses no AI and no internet. If it finds nothing, it 
 - The app only opens on this computer (`127.0.0.1`). To share it on the office network you must set `HOST=0.0.0.0` in `.env`, and first add proper logins and HTTPS. See the security notes in the project handoff.
 - The Entry tab is locked behind `ENTRY_PASSWORD`. Four wrong passwords block it for 60 seconds, and one more wrong password after that blocks it for 30 minutes.
 - All database values go through placeholders, so typed text cannot change the SQL.
+- The page only loads scripts from its own address (Chart.js is served by the app itself, not from the internet).
 - Back up the database before deleting projects. Delete cannot be undone.
 - For real use, create a read-only MySQL user for viewing and a separate user for Entry.
 
@@ -99,8 +111,10 @@ Ask works fully offline. It uses no AI and no internet. If it finds nothing, it 
 
 | Problem | Fix |
 |---|---|
+| `Cannot find module 'dotenv'` (or another module) | The packages are not installed in this folder. Run `npm install` in the project folder, then `node server.js` |
 | "Could not use the database" at start | Check MySQL is running and the `.env` values are right |
 | "Table ... does not have column(s)" | Fix the names in `config.js` so they match MySQL |
+| Charts look plain or old | Chart.js is not loading. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run `npm install chart.js@4.4.7`, restart `node server.js`, then press Ctrl+F5 |
 | Page shows old buttons or missing filters | Press Ctrl+F5, and check the newest `index.html`, `app.js` and `style.css` are in `public` |
 | "The server gave an unexpected answer" | An old `server.js` is running. Stop it and start `node server.js` again |
 | Download says the feature is missing | `server.js` or `excel.js` is old or missing |
