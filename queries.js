@@ -230,12 +230,22 @@ async function tableInfo(pool, year) {
   if (!entry) throw userError('Please choose a valid year.');
   const [rows] = await pool.query('SHOW COLUMNS FROM ' + q(entry.table));
   const cols = rows.map((r) => {
-    const kind = kindOf(r.Type);
+    let kind = kindOf(r.Type);
+    let options = kind === 'enum' ? enumOptions(r.Type) : [];
+    let suggest = '';
+    // config.js "entryFields" decides the kind of box for a column (see the notes there).
+    const setting = (config.entryFields || {})[r.Field];
+    if (setting && setting.type) {
+      if (setting.type === 'choice') { kind = 'enum'; options = (setting.choices || []).map(String); }
+      else if (setting.type === 'suggest') { kind = 'text'; suggest = setting.from || ''; }
+      else if (['text', 'longtext', 'money', 'number', 'date'].includes(setting.type)) kind = setting.type;
+    }
     const auto = /auto_increment|GENERATED/i.test(r.Extra || '');
     return {
       name: r.Field,
       kind,
-      options: kind === 'enum' ? enumOptions(r.Type) : [],
+      options,
+      suggest,
       nullable: r.Null === 'YES',
       required: (r.Null === 'NO' && r.Default === null && !auto) || r.Field === columns.acaRef, // the ACA Ref No is always needed
       auto, // filled in by MySQL itself, never typed by hand
@@ -264,6 +274,7 @@ function cleanValues(cols, values, forInsert) {
       throw userError(`"${name}" cannot be left empty.`);
     }
     if (col.kind === 'number' && !Number.isFinite(Number(v))) throw userError(`"${name}" must be a number.`);
+    if (col.kind === 'money' && !/^\d+(\.\d{1,2})?$/.test(v)) throw userError(`"${name}" must be an amount in rupees, like 1234567 or 1234567.50 (digits only, at most 2 decimals, not negative).`);
     if (col.kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw userError(`"${name}" must be a date.`);
     if (col.kind === 'datetime') {
       v = v.replace('T', ' ');

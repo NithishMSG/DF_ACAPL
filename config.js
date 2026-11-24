@@ -58,6 +58,29 @@ module.exports = {
   // not in this list (for example MySE) is not shown. Spelling is not case-sensitive.
   statusBars: ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'],
 
+  // ENTRY TAB: the kind of box each column gets when a project is added or edited.
+  // One line per column (the name must match MySQL exactly). type is one of:
+  //   'text'     one-line text
+  //   'longtext' bigger text box (several lines)
+  //   'money'    an amount in rupees: only digits and up to 2 decimals, never negative
+  //   'number'   any number
+  //   'date'     a date picked from a calendar
+  //   'choice'   a dropdown: the person can only pick from "choices" (the first, empty line means "not set")
+  //   'suggest'  text, but the names already used in the database are offered while typing (from: 'incharge' or 'customer')
+  // A column that is not listed here gets the box that matches its MySQL type.
+  entryFields: {
+    aca_ref_no:             { type: 'text' },
+    project_responsibility: { type: 'suggest', from: 'incharge' },
+    customer_name:          { type: 'suggest', from: 'customer' },
+    project_details:        { type: 'longtext' },
+    value_inr:              { type: 'money' },
+    billed_value_inr:       { type: 'money' },
+    unbilled_inr:           { type: 'money' },
+    po_expiry_date:         { type: 'date' },
+    // Add or remove statuses here. (MySE is used in the old data, so it is allowed.)
+    procurement_status:     { type: 'choice', choices: ['Completed', 'ORDER CANCELLED', 'In progress', 'MySE'] },
+  },
+
   // Safety limit: the most rows sent to the page at once
   maxRows: 5000,
 };

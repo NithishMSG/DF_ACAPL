@@ -84,6 +84,9 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.static(path.join(__dirname, 'public')));
+// Chart.js is served from this same address (the Content-Security-Policy above only allows scripts from 'self').
+// Install it once with:  npm install chart.js@4.4.7
+app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'chart.js', 'dist')));
 app.use(express.json({ limit: '5mb' }));
 
 // 2) API: which columns the main table should show.

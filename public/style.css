@@ -527,3 +527,20 @@ tfoot td.num { cursor: pointer; }
 }
 .amount-row { display: flex; gap: 6px; }
 .amount-row input { min-width: 0; flex: 1 1 0; }
+
+/* ================= Filter dropdowns: show 5 options, scroll for the rest ================= */
+.ms-list .ms-row { height: 34px; } /* fixed row height, so exactly 5 rows fit whatever the font */
+.ms-list { max-height: 170px; overflow-y: auto; } /* 5 rows x 34px */
+
+/* ---------- Entry tab: the line under an amount box (the amount in Indian format) ---------- */
+.entry-live { min-height: 14px; font-size: 12px; font-weight: 600; color: var(--head); }
+.entry-live:empty { display: none; }
+
+/* ================= Chart.js charts (Procurement Status bars and the doughnut) ================= */
+.chart.has-canvas { position: relative; flex: 1 1 0; min-height: 0; max-height: none; overflow: hidden; }
+.chart.has-canvas canvas { display: block; }
+.pie.has-canvas { gap: 4px; }
+.pie-canvas { position: relative; flex: 1 1 0; min-height: 0; width: 100%; }
+.pie.has-canvas .pie-legend { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; font-size: 12px; }
+.pie.has-canvas .pie-legend li { cursor: default; border-radius: 4px; }
+.pie.has-canvas .pie-legend li:hover { background: var(--light); }

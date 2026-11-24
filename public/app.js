@@ -587,24 +587,9 @@ function countTo(span, to, ms, delay) {
 
 let barRows = []; // the bars currently on the page: { status, bar, num }
 
-// "selected" is the clicked table row, if any: the chart then shows that project.
-function renderPanels(data, selected) {
-  const fresh = data !== lastData; // true when new figures arrived (page opened or filter applied)
-  lastData = data;
-  const statusKey = settings.statusColumn;
-  const selStatus = selected ? tidyStatus(selected[statusKey]) : null;
-  el.chartFor.textContent = selected
-    ? 'Selected project ' + selected[settings.columns.acaRef] + ' \u2014 procurement status: ' + selStatus + ' (outlined)'
-    : describeScope(data);
-  // Bar chart: one bar per status, "Not set" for projects with no status.
-  // The bars are fixed (listed in config.js): every one is always shown, with 0 if
-  // no project has that status. Statuses not in the list (e.g. MySE) are left out.
-  const found = new Map();
-  (data.statusCounts || []).forEach((c) => found.set(String(c.status).toLowerCase(), c.n));
-  const names = settings.statusBars || ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'];
-  const counts = names.map((name) => ({ status: name, n: found.get(name.toLowerCase()) || 0 }));
+// The old hand-drawn bars (used only when Chart.js is not available).
+function renderStatusBars(counts, selStatus, fresh) {
   const max = Math.max(1, ...counts.map((c) => c.n));
-
   // The bars are built once and then only resized, so the browser can animate the change.
   const built = barRows.length === counts.length && barRows.every((r, i) => r.status === counts[i].status);
   if (!built) {
@@ -640,6 +625,222 @@ function renderPanels(data, selected) {
     if (fresh || !built) countTo(r.num, c.n, 800, delay);
     else r.num.textContent = c.n;
   });
+}
+
+// ---------- Chart.js charts ----------
+// Chart.js is loaded by a <script> tag in index.html. If that file is missing, hasChartJs() is false
+// and the page keeps using the old hand-drawn bars and pie, so nothing breaks.
+const hasChartJs = () => typeof window.Chart === 'function';
+const STATUS_COLORS = { 'not set': '#64748b', 'completed': '#16a34a', 'in progress': '#2563eb', 'order cancelled': '#dc2626' };
+const statusColor = (name) => STATUS_COLORS[String(name).toLowerCase()] || '#334155';
+const TOOLTIP = { backgroundColor: '#1e293b', titleColor: '#ffffff', bodyColor: '#ffffff', footerColor: '#cbd5e1', padding: 9, cornerRadius: 6, boxPadding: 4 };
+let chartsReady = false;
+let statusChart = null; // the Procurement Status bar chart (created once, then updated)
+let statusTotal = 0;    // projects counted in the bars (used for the % in the tooltip)
+let pieChart = null;    // the pie (rebuilt whenever new figures arrive)
+
+function setupChartJs() {
+  if (chartsReady) return;
+  chartsReady = true;
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; // same font as the page
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = '#0f172a';
+  // The page font may finish loading after the charts were drawn: redraw once it is ready.
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+      [statusChart, pieChart].forEach((c) => { if (c) c.update('none'); });
+    });
+  }
+}
+
+// Draws the project count just after the end of each bar.
+const barValueLabels = {
+  id: 'barValueLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    ctx.save();
+    ctx.font = '700 12px ' + Chart.defaults.font.family;
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    chart.getDatasetMeta(0).data.forEach((bar, i) => ctx.fillText(String(chart.data.datasets[0].data[i]), bar.x + 6, bar.y));
+    ctx.restore();
+  },
+};
+
+// Procurement Status: horizontal bars. Hover = count and %. Click a bar = filter by that status
+// (click the same bar again to remove the filter). The clicked table row's status gets a dark outline.
+function renderStatusChart(counts, selStatus, fresh) {
+  setupChartJs();
+  const labels = counts.map((c) => c.status);
+  const values = counts.map((c) => c.n);
+  statusTotal = values.reduce((a, b) => a + b, 0);
+  const picked = labels.map((l) => Boolean(selStatus && l.toLowerCase() === selStatus.toLowerCase()));
+  const look = {
+    data: values,
+    backgroundColor: labels.map(statusColor),
+    borderColor: '#0f172a',
+    borderWidth: picked.map((p) => (p ? 3 : 0)),
+  };
+  if (!statusChart) {
+    el.chart.innerHTML = '';
+    el.chart.classList.add('has-canvas');
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'Procurement status bar chart');
+    el.chart.appendChild(canvas);
+    statusChart = new Chart(canvas, {
+      type: 'bar',
+      data: { labels, datasets: [{ ...look, borderRadius: 4, borderSkipped: false, maxBarThickness: 26 }] },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { right: 30 } },
+        interaction: { mode: 'index', axis: 'y', intersect: false },
+        animation: reduceMotion.matches ? false : {
+          duration: 900,
+          easing: 'easeOutCubic',
+          delay: (ctx) => (ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * BAR_STAGGER : 0),
+        },
+        onHover: (e, items) => { if (e.native) e.native.target.style.cursor = items.length ? 'pointer' : 'default'; },
+        onClick: (e, items) => {
+          if (!items.length) return;
+          const name = statusChart.data.labels[items[0].index];
+          const real = (options.procStatus || []).find((o) => o.toLowerCase() === name.toLowerCase());
+          if (!real) return;
+          const only = state.procStatus.length === 1 && state.procStatus[0] === real;
+          state.procStatus = only ? [] : [real];
+          selectionChanged();
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            ...TOOLTIP,
+            displayColors: false,
+            callbacks: {
+              label: (item) => {
+                const n = item.parsed.x;
+                const pct = statusTotal ? Math.round((n / statusTotal) * 100) : 0;
+                return n + ' project' + (n === 1 ? '' : 's') + ' (' + pct + '%)';
+              },
+              footer: () => 'Click to filter by this status',
+            },
+          },
+        },
+        scales: {
+          x: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 6 }, grid: { color: '#e2e8f0' }, border: { display: false } },
+          y: { grid: { display: false }, border: { color: '#cbd5e1' } },
+        },
+      },
+      plugins: [barValueLabels],
+    });
+    return;
+  }
+  statusChart.data.labels = labels;
+  Object.assign(statusChart.data.datasets[0], look);
+  // New figures glide to their new length; clicking a table row only moves the outline.
+  statusChart.update(fresh && !reduceMotion.matches ? undefined : 'none');
+}
+
+// Pie chart with hover tooltips and a legend that lights up the slice you point at.
+function renderPieChart(items, animate) {
+  setupChartJs();
+  if (pieChart) { pieChart.destroy(); pieChart = null; }
+  const total = items.reduce((sum, item) => sum + item.value, 0);
+  el.pie.innerHTML = '';
+  el.pie.classList.add('has-canvas');
+  if (!total) { el.pie.textContent = 'No data.'; return; }
+  const holder = document.createElement('div');
+  holder.className = 'pie-canvas';
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Pie chart');
+  holder.appendChild(canvas);
+  const legend = document.createElement('ul');
+  legend.className = 'pie-legend';
+  el.pie.append(holder, legend);
+
+  const animating = Boolean(animate) && !reduceMotion.matches;
+  pieChart = new Chart(canvas, {
+    type: 'pie',
+    data: {
+      labels: items.map((i) => i.label),
+      datasets: [{
+        data: items.map((i) => i.value),
+        backgroundColor: items.map((_, i) => PIE_COLORS[i % PIE_COLORS.length]),
+        borderColor: '#ffffff',
+        borderWidth: 2,
+        hoverOffset: 8,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      layout: { padding: 8 },
+      animation: animating ? { duration: 1000, easing: 'easeOutCubic', animateRotate: true, animateScale: true } : false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          ...TOOLTIP,
+          callbacks: {
+            label: (item) => ' ' + item.label + ': ' + item.parsed + ' (' + Math.round((item.parsed / total) * 100) + '%)',
+          },
+        },
+      },
+    },
+  });
+
+  items.forEach((item, i) => {
+    const li = document.createElement('li');
+    const swatch = document.createElement('span');
+    swatch.className = 'pie-swatch';
+    swatch.style.background = PIE_COLORS[i % PIE_COLORS.length];
+    const name = document.createElement('span');
+    name.textContent = item.label;
+    const pct = document.createElement('span');
+    pct.className = 'pie-pct';
+    pct.textContent = Math.round((item.value / total) * 100) + '%';
+    li.style.setProperty('--d', (0.3 + i * 0.1).toFixed(2) + 's');
+    li.append(swatch, name, pct);
+    // Pointing at a legend line highlights that slice and shows its tooltip.
+    li.addEventListener('mouseenter', () => {
+      const active = [{ datasetIndex: 0, index: i }];
+      const arc = pieChart.getDatasetMeta(0).data[i];
+      pieChart.setActiveElements(active);
+      pieChart.tooltip.setActiveElements(active, { x: arc.x, y: arc.y });
+      pieChart.update('none');
+    });
+    li.addEventListener('mouseleave', () => {
+      pieChart.setActiveElements([]);
+      pieChart.tooltip.setActiveElements([], { x: 0, y: 0 });
+      pieChart.update('none');
+    });
+    legend.appendChild(li);
+  });
+  el.pie.classList.toggle('animate', animating);
+}
+
+// "selected" is the clicked table row, if any: the chart then shows that project.
+function renderPanels(data, selected) {
+  const fresh = data !== lastData; // true when new figures arrived (page opened or filter applied)
+  lastData = data;
+  const statusKey = settings.statusColumn;
+  const selStatus = selected ? tidyStatus(selected[statusKey]) : null;
+  el.chartFor.textContent = selected
+    ? 'Selected project ' + selected[settings.columns.acaRef] + ' \u2014 procurement status: ' + selStatus + ' (outlined)'
+    : describeScope(data);
+  // Bar chart: one bar per status, "Not set" for projects with no status.
+  // The bars are fixed (listed in config.js): every one is always shown, with 0 if
+  // no project has that status. Statuses not in the list (e.g. MySE) are left out.
+  const found = new Map();
+  (data.statusCounts || []).forEach((c) => found.set(String(c.status).toLowerCase(), c.n));
+  const names = settings.statusBars || ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'];
+  const counts = names.map((name) => ({ status: name, n: found.get(name.toLowerCase()) || 0 }));
+
+  if (hasChartJs()) renderStatusChart(counts, selStatus, fresh);
+  else renderStatusBars(counts, selStatus, fresh);
 
   if (fresh) renderPie(PIE_DATA, true); // the pie sweeps in again whenever new figures arrive
   renderMonths(data.rows);
@@ -720,6 +921,7 @@ const PIE_DATA = [
 const PIE_COLORS = ['#1e3a8a', '#ea580c', '#0d9488', '#d97706', '#6366f1'];
 
 function renderPie(items, animate) {
+  if (hasChartJs()) return renderPieChart(items, animate); // Chart.js pie; the SVG pie below is the fallback
   const total = items.reduce((sum, item) => sum + item.value, 0);
   el.pie.innerHTML = '';
   if (!total) { el.pie.textContent = 'No data.'; return; }
@@ -1067,12 +1269,14 @@ async function entryBuildFields() {
     const listed = settings.listColumns.find((c) => c.column === col.name); // use the table's own heading if it has one
     name.textContent = (listed ? listed.label : prettyLabel(col.name)) + (col.required ? ' *' : '');
     let input;
+    let live = null; // a small line under the box (money boxes show the amount in Indian format)
     if (col.kind === 'enum') {
+      // A dropdown: only the listed choices can be picked. The empty line means "not set".
       input = document.createElement('select');
-      ['', ...col.options].forEach((o) => {
+      [['', '(not set)'], ...col.options.map((o) => [o, o])].forEach(([value, text]) => {
         const opt = document.createElement('option');
-        opt.value = o;
-        opt.textContent = o;
+        opt.value = value;
+        opt.textContent = text;
         input.appendChild(opt);
       });
     } else if (col.kind === 'longtext') {
@@ -1080,13 +1284,52 @@ async function entryBuildFields() {
       input.rows = 3;
     } else {
       input = document.createElement('input');
-      input.type = { number: 'number', date: 'date', datetime: 'datetime-local' }[col.kind] || 'text';
+      input.type = { number: 'number', money: 'number', date: 'date', datetime: 'datetime-local' }[col.kind] || 'text';
       if (col.kind === 'number') input.step = 'any';
+      if (col.kind === 'money') { // an amount: digits only, never negative, 2 decimals
+        input.min = '0';
+        input.step = '0.01';
+        input.inputMode = 'decimal';
+        input.placeholder = '0.00';
+        live = document.createElement('small');
+        live.className = 'entry-live';
+        input.addEventListener('input', () => {
+          const n = Number(input.value);
+          live.textContent = input.value !== '' && Number.isFinite(n) ? '₹ ' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '';
+        });
+      }
+      if (col.suggest) { // text, with the names already in the database offered while typing
+        input.setAttribute('list', 'entry-suggest-' + col.suggest);
+        input.autocomplete = 'off';
+      }
     }
+    input.dataset.kind = col.kind;
+    if (live) input.dataset.live = '1';
     input.dataset.initial = '';
     wrap.append(name, input);
+    if (live) wrap.appendChild(live);
     entryUI.fields.appendChild(wrap);
     entry.inputs.set(col.name, { col, input });
+  });
+  entryFillSuggestions();
+}
+
+// The names offered while typing in the Project Incharge / Customer boxes.
+entry.lists = {};
+function entryFillSuggestions() {
+  ['incharge', 'customer'].forEach((key) => {
+    let list = document.getElementById('entry-suggest-' + key);
+    if (!list) {
+      list = document.createElement('datalist');
+      list.id = 'entry-suggest-' + key;
+      entryUI.fields.parentNode.appendChild(list);
+    }
+    list.innerHTML = '';
+    (entry.lists[key] || []).forEach((name) => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      list.appendChild(opt);
+    });
   });
 }
 
@@ -1101,15 +1344,28 @@ function entryToInput(col, value) {
 
 function entryFill(row) {
   entry.inputs.forEach(({ col, input }) => {
-    input.value = entryToInput(col, row[col.name]);
+    const text = entryToInput(col, row[col.name]);
+    // A dropdown must show what is already saved, even if it is not in the list of choices
+    // (old data such as "Completed 30/08/2022"): it is added as an extra line for this project only.
+    if (input.tagName === 'SELECT' && text && ![...input.options].some((o) => o.value === text)) {
+      const extra = document.createElement('option');
+      extra.value = text;
+      extra.textContent = text;
+      extra.dataset.extra = '1';
+      input.appendChild(extra);
+    }
+    input.value = text;
     input.dataset.initial = input.value; // remembered, so an update only sends what you changed
+    if (input.dataset.live) input.dispatchEvent(new Event('input')); // refresh the Indian-format line
   });
 }
 
 function entryClearFields() {
   entry.inputs.forEach(({ input }) => {
+    input.querySelectorAll && input.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
     input.value = '';
     input.dataset.initial = '';
+    if (input.dataset.live) input.dispatchEvent(new Event('input'));
   });
 }
 
@@ -1134,6 +1390,8 @@ function entryReset() {
 async function entryLoadRefs() {
   try {
     const data = await postJSON('/api/options', {});
+    entry.lists = { incharge: data.incharge || [], customer: data.customer || [] };
+    entryFillSuggestions();
     entryUI.refs.innerHTML = '';
     data.acaRef.forEach((ref) => {
       const opt = document.createElement('option');
