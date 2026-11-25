@@ -77,8 +77,8 @@ module.exports = {
     billed_value_inr:       { type: 'money' },
     unbilled_inr:           { type: 'money' },
     po_expiry_date:         { type: 'date' },
-    // Add or remove statuses here. (MySE is used in the old data, so it is allowed.)
-    procurement_status:     { type: 'choice', choices: ['Completed', 'ORDER CANCELLED', 'In progress', 'MySE'] },
+    // Add or remove statuses here.
+    procurement_status:     { type: 'choice', choices: ['Completed', 'ORDER CANCELLED', 'In progress'] },
   },
 
   // Safety limit: the most rows sent to the page at once

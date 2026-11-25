@@ -1121,12 +1121,14 @@ function updateClock() {
 updateClock();
 setInterval(updateClock, 1000);
 
-// ---------- Tabs: Projects / Entry ----------
+// ---------- Tabs: Projects / Entry / Custom ----------
 async function showTab(name) {
   const toEntry = name === 'entry';
-  document.querySelector('.page').classList.toggle('hidden', toEntry);
+  const toCustom = name === 'custom';
+  document.querySelector('.page').classList.toggle('hidden', toEntry || toCustom);
   entryUI.view.classList.toggle('hidden', !toEntry);
-  [['tab-projects', !toEntry], ['tab-entry', toEntry]].forEach(([id, on]) => {
+  customUI.view.classList.toggle('hidden', !toCustom);
+  [['tab-projects', !toEntry && !toCustom], ['tab-entry', toEntry], ['tab-custom', toCustom]].forEach(([id, on]) => {
     const tab = document.getElementById(id);
     tab.classList.toggle('active', on);
     tab.setAttribute('aria-selected', String(on));
@@ -1137,6 +1139,7 @@ async function showTab(name) {
     if (!entry.token) entryShowLock(); // not unlocked yet: show the password box
     else if (!entry.ready) await entryInit();
   }
+  if (toCustom) customStart();
 }
 
 // ---------- Entry tab: add, update and delete projects ----------
@@ -1519,6 +1522,7 @@ entryUI.year.addEventListener('change', async () => {
 });
 document.getElementById('tab-projects').addEventListener('click', () => showTab('projects'));
 document.getElementById('tab-entry').addEventListener('click', () => showTab('entry'));
+document.getElementById('tab-custom').addEventListener('click', () => showTab('custom'));
 
 // The "Edit" button in the details box opens that project in the Entry tab.
 async function entryRunPending() {
@@ -1600,6 +1604,166 @@ askUI.form.addEventListener('submit', async (e) => {
     askUI.btn.disabled = false;
     askUI.input.disabled = false;
   }
+});
+
+// ---------- Custom tab: ask for a report in plain words ----------
+// The chat box sends the request to /api/report. The server answers with the chosen columns and the matching rows;
+// each answer is drawn here as a small table with its own Download button. Messages live only on this page (a reload clears them).
+const customUI = {
+  view: document.getElementById('custom-view'),
+  chat: document.getElementById('custom-chat'),
+  form: document.getElementById('custom-form'),
+  input: document.getElementById('custom-input'),
+  send: document.getElementById('custom-send'),
+  clear: document.getElementById('custom-clear'),
+};
+let customStarted = false;
+const CUSTOM_EXAMPLES = [
+  'customer, value and billed of tata',
+  'incharge and unbilled value expiring next month',
+  'all columns of completed projects',
+  'customer, po expiry date for FY 2025-26 with value above 50 lakhs',
+];
+const DOWNLOAD_ICON = '<svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg><span>Download</span>';
+
+function customAdd(kind) {
+  const box = document.createElement('div');
+  box.className = 'chat-msg ' + kind;
+  customUI.chat.appendChild(box);
+  return box;
+}
+
+function customLine(parent, text, className) {
+  const line = document.createElement('p');
+  line.className = className;
+  line.textContent = text;
+  parent.appendChild(line);
+  return line;
+}
+
+function customIntro() {
+  const box = customAdd('bot');
+  customLine(box, 'Tell me which columns you want and which projects. I will make a report with just those columns. Try one of these:', 'chat-line');
+  const chips = document.createElement('div');
+  chips.className = 'chat-chips';
+  CUSTOM_EXAMPLES.forEach((text) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chat-chip';
+    chip.textContent = text;
+    chip.addEventListener('click', () => { customUI.input.value = text; customUI.form.requestSubmit(); });
+    chips.appendChild(chip);
+  });
+  box.appendChild(chips);
+}
+
+function customStart() {
+  if (!customStarted) { customStarted = true; customIntro(); }
+  customUI.input.focus();
+}
+
+// One answer: how many projects, what was understood, the table, and the Download button.
+function customRenderReport(box, r) {
+  const shown = r.rows.length;
+  const title = r.count === 1 ? '1 project' : r.count + ' projects';
+  customLine(box, title + (r.truncated ? ` (the first ${shown} are shown here; the Excel file has all of them)` : ''), 'chat-title');
+  customLine(box, r.summary, 'chat-small');
+  if ((r.notes || []).length) customLine(box, r.notes.join(' '), 'chat-small chat-note');
+  if (!shown) { customLine(box, 'No project matches these conditions.', 'chat-line'); return; }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-table-wrap';
+  const table = document.createElement('table');
+  table.className = 'report-table';
+  const headRow = table.createTHead().insertRow();
+  r.columns.forEach((c) => {
+    const th = document.createElement('th');
+    th.textContent = c.label;
+    if (c.type === 'money') th.className = 'num';
+    headRow.appendChild(th);
+  });
+  const body = table.createTBody();
+  r.rows.forEach((row) => {
+    const tr = body.insertRow();
+    r.columns.forEach((c) => {
+      const td = tr.insertCell();
+      const text = formatValue(row[c.column], c.type);
+      td.textContent = text;
+      td.title = text;
+      if (c.type === 'money') td.className = 'num';
+    });
+  });
+  if (r.columns.some((c) => c.type === 'money')) { // Total row for the money columns (all matching projects)
+    const foot = table.createTFoot().insertRow();
+    const firstText = r.columns.findIndex((c) => c.type !== 'money');
+    r.columns.forEach((c, i) => {
+      const td = foot.insertCell();
+      if (c.type === 'money') {
+        td.className = 'num';
+        td.textContent = (Number((r.totals || {})[c.column]) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+      } else if (i === firstText) td.textContent = 'Total';
+    });
+  }
+  wrap.appendChild(table);
+  box.appendChild(wrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'chat-actions';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn';
+  button.title = 'Download this report (Excel)';
+  button.innerHTML = DOWNLOAD_ICON; // fixed text only, no data from the database
+  const problem = document.createElement('span');
+  problem.className = 'chat-error';
+  problem.setAttribute('role', 'status');
+  button.addEventListener('click', () => {
+    downloadExcel(
+      '/api/export/report',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filters: r.filters, columns: r.columns.map((c) => c.column) }) },
+      'Adarsha_Report.xlsx',
+      button,
+      (text) => { problem.textContent = text; }
+    );
+  });
+  actions.append(button, problem);
+  box.appendChild(actions);
+}
+
+customUI.form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const question = customUI.input.value.trim();
+  if (!question) return;
+  customUI.input.value = '';
+  customAdd('user').textContent = question;
+  const answer = customAdd('bot');
+  answer.classList.add('pending');
+  answer.textContent = 'Preparing the report...';
+  customUI.chat.scrollTop = customUI.chat.scrollHeight;
+  customUI.send.disabled = true;
+  customUI.input.disabled = true;
+  try {
+    const r = await postJSON('/api/report', { question });
+    answer.classList.remove('pending');
+    answer.textContent = '';
+    if (r.empty) customLine(answer, (r.notes || []).join(' ') || 'I could not understand that.', 'chat-line');
+    else customRenderReport(answer, r);
+  } catch (err) {
+    answer.classList.remove('pending');
+    answer.classList.add('error');
+    answer.textContent = 'Could not make the report: ' + err.message;
+  } finally {
+    customUI.send.disabled = false;
+    customUI.input.disabled = false;
+    customUI.input.focus();
+    customUI.chat.scrollTop = Math.max(0, answer.offsetTop - 8); // the start of the new answer
+  }
+});
+
+customUI.clear.addEventListener('click', () => {
+  customUI.chat.textContent = '';
+  customIntro();
+  customUI.input.focus();
 });
 
 // ---------- Keep the filter column just under the pinned header ----------

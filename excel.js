@@ -218,7 +218,39 @@ function projectWorkbook(records) {
   return workbook('Project details', rows, [widthFor(rows.map((r) => r[0].v), 18, 35), valueWidth], { freezeHeader: true });
 }
 
+// ---------- 3) The Custom tab report: only the chosen columns ----------
+// data = { columns: [{ column, label, type }], rows, totals } (from queries.getReport)
+function reportWorkbook(data) {
+  const cols = data.columns;
+  const rows = [cols.map((c) => ({ v: c.label || pretty(c.column), s: S.header }))];
+  data.rows.forEach((row) => {
+    rows.push(cols.map((c) => {
+      const raw = row[c.column];
+      if (c.type === 'money' && isNumber(raw)) return { v: Number(raw), s: S.money };
+      return { v: nice(raw), s: S.text };
+    }));
+  });
+  // A Total row only when a money column was chosen (it covers every project that matches, like the page).
+  if (cols.some((c) => c.type === 'money')) {
+    const firstText = cols.findIndex((c) => c.type !== 'money');
+    rows.push(cols.map((c, i) => {
+      if (c.type === 'money') {
+        const sum = Number((data.totals || {})[c.column]) || 0;
+        return { v: sum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), s: S.totalText };
+      }
+      return { v: i === firstText ? 'Total' : '', s: S.totalLabel };
+    }));
+  }
+  const widths = cols.map((c, i) => {
+    const sample = data.rows.slice(0, 500).map((r) => (c.type === 'money' ? '123456789.00' : nice(r[c.column])));
+    const last = rows[rows.length - 1][i];
+    const totalText = c.type === 'money' && last && typeof last.v === 'string' ? last.v + '  ' : '';
+    return widthFor([rows[0][i].v, ...sample, totalText], 12, c.type === 'money' ? 40 : 45);
+  });
+  return workbook('Report', rows, widths, { freezeHeader: true, filterRows: data.rows.length });
+}
+
 // A safe file name, e.g. ACAPL/01/25-26 -> ACAPL-01-25-26
 const safeName = (text) => String(text || 'project').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
 
-module.exports = { tableWorkbook, projectWorkbook, safeName };
+module.exports = { tableWorkbook, projectWorkbook, reportWorkbook, safeName };

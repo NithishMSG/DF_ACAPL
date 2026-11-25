@@ -26,6 +26,7 @@
       <div class="tab-buttons" role="tablist">
         <button id="tab-projects" class="tab active" type="button" role="tab" aria-selected="true">Projects</button>
         <button id="tab-entry" class="tab" type="button" role="tab" aria-selected="false">Entry</button>
+        <button id="tab-custom" class="tab" type="button" role="tab" aria-selected="false">Custom</button>
       </div>
       <!-- "Ask in plain words": a local AI (Ollama) fills in the filters below. It never touches the data. -->
       <form id="ask-form" class="ask" autocomplete="off">
@@ -194,6 +195,20 @@
       </div>
     </section>
     </div>
+  </div>
+
+  <!-- The Custom tab: a chat box. Type the columns and conditions you want; the answer is a report with just those columns -->
+  <div class="custom hidden" id="custom-view">
+    <section class="custom-card">
+      <h3>Custom report</h3>
+      <p class="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns.</p>
+      <div id="custom-chat" class="chat" role="log" aria-live="polite"></div>
+      <form id="custom-form" class="chat-form" autocomplete="off">
+        <input id="custom-input" type="text" maxlength="500" placeholder="Example: incharge and unbilled value expiring next month" aria-label="Describe the report you want" />
+        <button id="custom-send" class="btn" type="submit">Send</button>
+        <button id="custom-clear" class="btn btn-light" type="button" title="Remove the messages on this page">Clear chat</button>
+      </form>
+    </section>
   </div>
 
   <script src="/vendor/chart.umd.js"></script> <!-- Chart.js (if missing, the page uses the old hand-drawn charts) -->

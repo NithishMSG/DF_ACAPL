@@ -17,6 +17,13 @@ A web app that runs on your own computer. It reads the project backlog from a My
   - `unbilled below 2 lakhs`
   - `pending projects expiring within 3 months`
 - **Entry tab** (password protected): add, update and delete projects.
+- **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, and a Download button (Excel). For example:
+  - `customer, value and billed of tata`
+  - `incharge and unbilled value expiring next month`
+  - `show customer, po expiry date for FY 2025-26 with value above 50 lakhs`
+  - `all columns of completed projects`
+
+  No columns named = the main table columns. The columns you can ask for are the ones in `config.js` (`listColumns` and `exportExtraColumns`). The conditions are understood the same way as in the Ask box.
 
 ## What you need
 
@@ -76,7 +83,7 @@ config.js        table and column names, widths, status bars
 server.js        web server, Entry password and lock, Excel routes, /api/ask,
                  and /vendor (serves Chart.js from node_modules)
 queries.js       all database queries (view, filter, add, edit, delete)
-ask.js           turns a typed question into filters
+ask.js           turns a typed question into filters (and, for the Custom tab, into columns + filters)
 excel.js         builds the .xlsx download files
 public/
   index.html     the page
@@ -96,7 +103,7 @@ public/
 
 - **Mistakes and short forms:** spelling mistakes in names and keywords (`tata stel`, `complted`), part of a name (`gajen`), and short forms (`nxt mnth`, `wip`, `done`) are repaired and shown in a note, for example `Read "stel" as "steel"`.
 
-Ask works fully offline. It uses no AI and no internet. If it finds nothing, it says so and shows examples.
+Ask and the Custom tab work fully offline. It uses no AI and no internet. If it finds nothing, it says so and shows examples.
 
 ## Safety
 

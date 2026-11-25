@@ -551,6 +551,141 @@ function parseByRules(question, all, now) {
 }
 
 
+// =====================================================================================
+// Custom tab (report chat): which COLUMNS the person wants, plus the usual filters
+//   "customer, value and billed of tata"  ->  columns Customer, Value, Billed Val + filter Customer = TATA...
+//   "show incharge and unbilled value expiring next month"
+//   "all columns of completed projects"
+// The filters are read by parseByRules (above); this part only finds and removes the column words first.
+// =====================================================================================
+const prettyName = (name) => String(name).replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Other ways of naming each column (the label from config.js and the column name are always understood too).
+const COLUMN_WORDS = {
+  aca_ref_no: ['aca ref no', 'aca ref number', 'aca reference', 'aca ref', 'ref no', 'ref number', 'reference number', 'reference', 'ref'],
+  year: ['financial year', 'year'],
+  project_responsibility: ['project incharge', 'project in charge', 'project responsibility', 'incharge', 'in charge', 'responsible', 'responsibility'],
+  customer_name: ['customer name', 'customer', 'client'],
+  project_details: ['project details', 'project detail', 'details', 'detail', 'description'],
+  value_inr: ['value inr', 'project value', 'order value', 'po value', 'value', 'amount'],
+  billed_value_inr: ['billed value', 'billed val', 'billed amount', 'billed'],
+  unbilled_inr: ['unbilled value', 'unbilled val', 'unbilled amount', 'unbilled'],
+  po_expiry_date: ['po expiry date', 'po expiry dates', 'po expiry', 'expiry date', 'expiry dates', 'expiry', 'po date'],
+  procurement_status: ['procurement status', 'status'],
+};
+
+// Every column a report may show: the main table columns, then the extra Excel columns (config.js).
+function reportColumns() {
+  const list = [...(config.listColumns || [])];
+  (config.exportExtraColumns || []).forEach((extra) => { if (!list.some((c) => c.column === extra.column)) list.push(extra); });
+  return list.map((c) => ({ column: c.column, label: c.label || prettyName(c.column), type: c.type || '' }));
+}
+
+// Words that start a column list ("show customer, value") and little words allowed in between.
+const COL_TRIGGERS = new Set(['show', 'give', 'list', 'display', 'get', 'only', 'just', 'columns', 'column', 'fields', 'field', 'report', 'with', 'include', 'including', 'need', 'want', 'print']);
+const COL_FILLERS = new Set(['me', 'the', 'my', 'these', 'following', 'columns', 'column', 'fields', 'field', 'only', 'just', 'all', 'a', 'an', 'of', 'as']);
+const COL_JOINERS = new Set([',', '&', 'and', 'plus', 'also']);
+// A column word followed by one of these is a CONDITION ("value above 5 lakhs", "expiry before march"), not a column to show.
+const COL_CONDITION = new Set(['above', 'below', 'over', 'under', 'between', 'more', 'less', 'greater', 'lesser', 'higher', 'lower', 'bigger', 'exceeding', 'exceeds',
+  'least', 'minimum', 'maximum', 'min', 'max', 'upto', 'up', 'within', 'is', 'equal', '=', '>', '<', '>=', '<=', 'zero', 'nil', 'no', 'not', 'before', 'after', 'since', 'till', 'until',
+  'by', 'from', 'next', 'last', 'this', 'previous', 'current', 'coming', 'upcoming', 'today', 'tomorrow', 'yesterday', ...Object.keys(MONTHS)]);
+
+function findReportColumns(q, notes) {
+  const all = reportColumns();
+  const phrases = []; // { words: [...], col }
+  all.forEach((c) => {
+    const names = new Set([...(COLUMN_WORDS[c.column] || []), wordsOf(c.label).join(' '), wordsOf(c.column).join(' ')]);
+    names.forEach((n) => { if (n) phrases.push({ words: n.split(' '), col: c }); });
+  });
+  phrases.sort((a, b) => b.words.length - a.words.length);
+
+  let text = q;
+  let everything = false;
+  text = text.replace(/\b(?:all|every|entire|full|whole)\s+(?:the\s+)?(?:columns?|fields?)\b/g, () => { everything = true; return ' '; });
+
+  const tokens = text.replace(/[,;]/g, ' , ').replace(/:/g, ' ').replace(/[&+]/g, ' & ').split(/\s+/).filter(Boolean).map((t) => t.replace(/[?!]+$/, ''));
+  const termAt = (i) => {
+    for (const p of phrases) {
+      if (p.words.every((w, k) => tokens[i + k] === w)) return { col: p.col, len: p.words.length };
+    }
+    return null;
+  };
+  const picked = [];
+  const used = new Array(tokens.length).fill(false);
+  let i = 0;
+  while (i < tokens.length) {
+    const first = termAt(i);
+    if (!first) { i++; continue; }
+    // the chain: customer , value and billed
+    const chain = [{ at: i, ...first }];
+    let end = i + first.len;
+    while (true) {
+      let j = end;
+      while (j < tokens.length && COL_JOINERS.has(tokens[j])) j++;
+      if (j === end) break;
+      const nxt = termAt(j);
+      if (!nxt) break;
+      chain.push({ at: j, ...nxt });
+      end = j + nxt.len;
+    }
+    // A last word followed by a condition ("... and value above 5 lakhs") belongs to the filter, not to the columns.
+    const after = tokens[end];
+    const listed = chain.length; // how many columns were listed before a condition word cut the chain
+    if (after !== undefined && (COL_CONDITION.has(after) || /^\d/.test(after) || /^[<>=]/.test(after))) chain.pop();
+    if (!chain.length) { i += first.len; continue; }
+    const last = chain[chain.length - 1];
+    const chainEnd = last.at + last.len;
+    // Accepted when a trigger word comes before it ("show", "with columns", "only"), "only"/"columns" comes after it, or it lists 2+ columns.
+    const start = chain[0].at;
+    let triggerAt = -1;
+    for (let k = start - 1; k >= Math.max(0, start - 5); k--) {
+      if (COL_TRIGGERS.has(tokens[k])) { triggerAt = k; break; }
+      if (!COL_FILLERS.has(tokens[k]) && tokens[k] !== ',') break;
+    }
+    const trailer = /^(only|columns?|fields?)$/.test(tokens[chainEnd] || '');
+    if (triggerAt < 0 && !trailer && listed < 2) { i += first.len; continue; } // "customer and value above 5 lakhs": customer is a column, value is the condition
+    chain.forEach((c) => { if (!picked.some((p) => p.column === c.col.column)) picked.push(c.col); });
+    for (let k = (triggerAt >= 0 ? triggerAt : start); k < chainEnd + (trailer ? 1 : 0); k++) used[k] = true;
+    i = chainEnd;
+  }
+  const rest = tokens.filter((t, k) => !used[k] && t !== ',').join(' ');
+  return { columns: everything ? all : picked, everything, rest };
+}
+
+const NOTHING_REPORT = 'I could not find a report request in that. Try: "customer, value and billed for Tata", "incharge and unbilled value expiring next month", or "all columns of completed projects".';
+
+// The one function the Custom tab uses: { empty, columns: [{column,label,type}], defaulted, filters, summary, notes, via }.
+function reportPlan(question, all, now = new Date()) {
+  const text = String(question || '').trim().slice(0, 500);
+  if (!text) throw userError('Type what report you want first.');
+  const notes = [];
+  const q = loosen(correctTypos(loosen(text, notes), all, notes), notes); // the same tidying as the Ask box
+  const found = findReportColumns(q, notes);
+  const parsed = parseByRules(found.rest, all, now);
+  const open = found.columns.length > 0 || /\b(all|every|everything|whole|full|entire|report|list|show|give|display)\b/.test(q);
+  if (parsed.empty && !open) return { empty: true, columns: [], defaulted: false, filters: parsed.filters, summary: '', notes: [NOTHING_REPORT], via: 'report' };
+
+  let columns = found.columns;
+  let defaulted = false;
+  if (!columns.length) {
+    columns = reportColumns().filter((c) => (config.listColumns || []).some((l) => l.column === c.column)); // the main table's columns
+    defaulted = true;
+  }
+  const allNotes = [...new Set([...notes, ...parsed.notes])].filter((n) => n !== NOTHING_FOUND);
+  if (defaulted) allNotes.push('No columns were named, so the main table columns are shown. Say for example "customer, value and billed" to choose columns.');
+  const filterText = parsed.empty ? 'all projects' : parsed.summary;
+  return {
+    empty: false,
+    columns,
+    defaulted,
+    filters: parsed.filters,
+    summary: `Columns: ${columns.map((c) => c.label).join(', ')} | ${parsed.empty ? 'No filter (all projects)' : filterText}`,
+    notes: allNotes,
+    via: 'report',
+  };
+}
+
+
 // The one function the server uses.
 async function askToFilters(question, all) {
   const text = String(question || '').trim().slice(0, 500);
@@ -561,4 +696,4 @@ async function askToFilters(question, all) {
 // warmUp is kept (it does nothing) so an older server.js that still calls ask.warmUp() keeps working.
 function warmUp() {}
 
-module.exports = { askToFilters, parseByRules, warmUp };
+module.exports = { askToFilters, parseByRules, reportPlan, reportColumns, warmUp };

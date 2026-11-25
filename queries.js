@@ -181,6 +181,40 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
   };
 }
 
+// The Custom tab: ONLY the chosen columns of the filtered projects. The column names are checked
+// against config.js (listColumns + exportExtraColumns), so nothing else can be asked for.
+function reportColumnList() {
+  const list = listColumns.map((c) => ({ column: c.column, label: c.label, type: c.type || '' }));
+  (config.exportExtraColumns || []).forEach((e) => {
+    if (!list.some((c) => c.column === e.column)) list.push({ column: e.column, label: e.label, type: e.type || '' });
+  });
+  return list;
+}
+
+async function getReport(pool, filters, columnNames, rowLimit = maxRows) {
+  const allowed = reportColumnList();
+  const chosen = [];
+  (Array.isArray(columnNames) ? columnNames : []).forEach((name) => {
+    const hit = allowed.find((c) => c.column === name);
+    if (hit && !chosen.some((c) => c.column === hit.column)) chosen.push(hit);
+  });
+  if (!chosen.length) throw userError('Please choose at least one column for the report.');
+  const { parts, params } = buildWhere(filters);
+  const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
+  const source = combinedSource();
+  const limit = Number(rowLimit) || maxRows;
+  const rowsSql =
+    `SELECT ${chosen.map((c) => q(c.column)).join(', ')} FROM ${source} ${where} ` +
+    `ORDER BY ${q(columns.year)} DESC, ${q(columns.acaRef)} ASC LIMIT ${limit}`;
+  const money = chosen.filter((c) => c.type === 'money');
+  const sumSql = `SELECT COUNT(*) AS n${money.map((c, i) => `, SUM(${q(c.column)}) AS ${q('t' + i)}`).join('')} FROM ${source} ${where}`;
+  const [[rows], [sums]] = await Promise.all([pool.query(rowsSql, params), pool.query(sumSql, params)]);
+  const totals = {};
+  money.forEach((c, i) => { totals[c.column] = Number(sums[0]['t' + i]) || 0; });
+  const count = Number(sums[0].n) || 0;
+  return { columns: chosen, rows, count, totals, truncated: count > rows.length };
+}
+
 // Every column of the clicked project, read from that year's own table
 // (normally exactly one row). COALESCE turns an empty (NULL) value into ''.
 async function getDetails(pool, year, acaRef) {
@@ -380,6 +414,6 @@ async function deleteProject(pool, year, key) {
 }
 
 module.exports = {
-  getOptions, getProjects, getDetails,
+  getOptions, getProjects, getDetails, getReport,
   getEntryColumns, loadEntry, addProject, updateProject, deleteProject,
 };

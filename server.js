@@ -152,6 +152,26 @@ app.post('/api/ask', wrap(async (req, res) => {
   res.json(await ask.askToFilters(question, all));
 }));
 
+// 5d) API: the Custom tab (report chat). A typed request becomes COLUMNS + the usual filters; the answer
+//     holds only those columns of the matching projects. Read-only, like the Ask box.
+app.post('/api/report', wrap(async (req, res) => {
+  const question = req.body && typeof req.body.question === 'string' ? req.body.question : '';
+  const all = await queries.getOptions(pool, readFilters({})); // every real name, to check spelling
+  const plan = ask.reportPlan(question, all);
+  if (plan.empty) return res.json(plan);
+  const filters = readFilters(plan.filters);
+  const data = await queries.getReport(pool, filters, plan.columns.map((c) => c.column));
+  res.json({ ...plan, filters, ...data });
+}));
+
+// The same report as an Excel file (all matching rows). The page sends back the filters and columns it was given.
+app.post('/api/export/report', wrap(async (req, res) => {
+  const body = req.body || {};
+  const names = (Array.isArray(body.columns) ? body.columns : []).filter((x) => typeof x === 'string');
+  const data = await queries.getReport(pool, readFilters(body.filters), names, 100000);
+  sendExcel(res, excel.reportWorkbook(data), `Adarsha_Report_${today()}.xlsx`);
+}));
+
 // 6) The Entry tab is protected by a password. Write it in the .env file as
 //    ENTRY_PASSWORD=yourpassword  (then restart). Without it the Entry tab stays locked.
 const ENTRY_PASSWORD = process.env.ENTRY_PASSWORD || '';
