@@ -40,6 +40,9 @@ const boxes = {};                                       // the dropdown pieces, 
 let settings = null;                                    // column info from the server
 let refreshTicket = 0;                                  // used to ignore out-of-date answers
 let timer = null;
+// After the Ask box fills the filters, its ticks are kept even when no project matches them (SHRIKANTH + this week),
+// so the table shows 0 projects instead of silently dropping the tick. Changing a filter by hand turns this off.
+let keepAskTicks = false;
 
 // ---------- Helpers ----------
 // Every request goes through here. Once Entry is unlocked, its secret code is sent too.
@@ -273,6 +276,7 @@ function renderDropdown(filter) {
 // Called whenever a tick changes: update the screen now, ask MySQL shortly after
 // (the short wait lets you tick several boxes quickly without many requests).
 function selectionChanged() {
+  keepAskTicks = false;
   FILTERS.forEach(renderDropdown);
   el.details.classList.add('hidden');
   clearTimeout(timer);
@@ -305,6 +309,10 @@ async function refresh() {
     FILTERS.forEach(({ key }) => {
       options[key] = fresh[key];
       const allowed = new Set(fresh[key]);
+      if (keepAskTicks) { // keep what Ask ticked, and show it in the list too
+        options[key] = [...fresh[key], ...state[key].filter((v) => !allowed.has(v))];
+        return;
+      }
       const kept = state[key].filter((v) => allowed.has(v));
       if (kept.length !== state[key].length) {
         state[key] = kept;
@@ -318,6 +326,7 @@ async function refresh() {
     if (ticket !== refreshTicket) return;
     renderTable(data.rows, data.count, data.totals);
     renderPanels(data);
+    return data;
   } catch (err) {
     setStatus('Could not load data: ' + err.message, true);
   }
@@ -1581,8 +1590,10 @@ askUI.form.addEventListener('submit', async (e) => {
     el.details.classList.add('hidden');
     FILTERS.forEach(renderDropdown);
     clearTimeout(timer);
-    await refresh();
-    askMessage(('Filters set \u2014 ' + result.summary + (notes ? ' | ' + notes : '')).trim());
+    keepAskTicks = true;
+    const data = await refresh();
+    const none = data && data.count === 0 ? 'No project matches these filters.' : '';
+    askMessage(('Filters set \u2014 ' + result.summary + (none ? ' | ' + none : '') + (notes ? ' | ' + notes : '')).trim());
   } catch (err) {
     askMessage('Could not use that question: ' + err.message, true);
   } finally {
@@ -1626,6 +1637,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 el.reset.addEventListener('click', () => {
+  keepAskTicks = false;
   FILTERS.forEach(({ key }) => {
     state[key] = [];
     boxes[key].search.value = '';

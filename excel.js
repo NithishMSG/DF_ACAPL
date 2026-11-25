@@ -28,7 +28,7 @@ const pretty = (name) => String(name).replace(/_/g, ' ').replace(/\s+/g, ' ').tr
 const isNumber = (v) => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
 
 // Cell styles (the numbers refer to <cellXfs> in STYLES below)
-const S = { text: 2, header: 1, money: 3, totalLabel: 4, totalMoney: 5, fieldName: 6, fieldValue: 7, fieldMoney: 8 };
+const S = { text: 2, header: 1, money: 3, totalLabel: 4, totalMoney: 5, fieldName: 6, fieldValue: 7, fieldMoney: 8, totalText: 9 };
 
 // ---------- The files inside the .xlsx ----------
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -50,7 +50,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="9">
+<cellXfs count="10">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
@@ -60,6 +60,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
+<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -181,12 +182,18 @@ function tableWorkbook(data) {
   });
   // Total row (covers every project that matches the filters)
   rows.push(cols.map((c, i) => {
-    if (c.type === 'money') return { v: Number((data.totals || {})[c.column] ?? (c.column === config.totalColumn ? data.total : 0)) || 0, s: S.totalMoney };
+    if (c.type === 'money') {
+      // The totals are written as TEXT (Excel format "@"), in Indian format, so the whole figure always shows.
+      const sum = Number((data.totals || {})[c.column] ?? (c.column === config.totalColumn ? data.total : 0)) || 0;
+      return { v: sum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), s: S.totalText };
+    }
     return { v: i === 0 ? 'Total' : '', s: S.totalLabel };
   }));
   const widths = cols.map((c, i) => {
     const sample = data.rows.slice(0, 500).map((r) => (c.type === 'money' ? '123456789.00' : nice(r[c.column])));
-    return widthFor([rows[0][i].v, ...sample], 12, c.type === 'money' ? 20 : 45);
+    // The Total row text (bold) is included, so the whole total always fits inside its cell.
+    const totalText = c.type === 'money' ? String(rows[rows.length - 1][i].v) + '  ' : '';
+    return widthFor([rows[0][i].v, ...sample, totalText], 12, c.type === 'money' ? 40 : 45);
   });
   return workbook('Projects', rows, widths, { freezeHeader: true, filterRows: data.rows.length });
 }

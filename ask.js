@@ -75,6 +75,7 @@ const SKIP = new Set([
   'expiring', 'expiry', 'expire', 'expires', 'expired', 'month', 'year', 'next', 'last', 'this', 'between',
   'before', 'after', 'customer', 'incharge', 'billed', 'value', 'status', 'order', 'completed', 'cancelled',
   'progress', 'days', 'weeks', 'months', 'overdue',
+  'week', 'today', 'tomorrow', 'yesterday', 'quarter', 'fortnight', 'fiscal', 'financial', 'current', 'previous', 'coming', 'upcoming', 'past', 'soon', 'day',
 ]);
 
 // Short everyday words (3 letters) that must not match part of a name. Short real names such as JSW or TCS are allowed.
@@ -114,7 +115,10 @@ const KEYWORDS = ['completed', 'complete', 'finished', 'cancelled', 'canceled', 
   'between', 'above', 'below', 'billed', 'unbilled', 'value', 'amount', 'lakhs', 'lakh', 'crore', 'crores', 'thousand', 'million', 'within',
   'before', 'after', 'until', 'minimum', 'maximum', 'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october',
   'november', 'december', 'customer', 'incharge', 'status', 'greater', 'exceeding', 'exceeds', 'least', 'equal', 'higher', 'bigger', 'lower', 'lesser', 'upto',
-  'range', 'ranging', 'worth', 'price', 'cost', 'inr', 'zero'];
+  'range', 'ranging', 'worth', 'price', 'cost', 'inr', 'zero', 'unfinished',
+  // more status / date / billing words, so a slip in them is repaired too
+  'active', 'cancellation', 'closed', 'underway', 'running', 'without', 'quarter', 'financial', 'fiscal', 'tomorrow', 'yesterday', 'today',
+  'fortnight', 'billing', 'coming', 'upcoming', 'ending', 'lapsed', 'terminated', 'fully', 'completely', 'entirely', 'totally', 'never', 'nothing'];
 
 // Edit distance (one swap of two letters counts as one mistake). Gives up early above `max`.
 function distance(a, b, max) {
@@ -134,10 +138,19 @@ function distance(a, b, max) {
   return prev[b.length];
 }
 
+// True when every letter of `a` appears in `b` in the same order (letters were only dropped: unbild -> unbilled).
+const isSubsequence = (a, b) => { let i = 0; for (const ch of b) if (ch === a[i]) i++; return i === a.length; };
+
 // Short forms and loose phrases -> the words the rules know. Returns the tidied question (lower case).
 function loosen(question, notes) {
   let t = ' ' + String(question).toLowerCase() + ' ';
   const unit = '(?:next|this|last|previous|coming|upcoming|in|within|\\d+)';
+  // number words: "a lakh", "two crores", "half a crore", "in two weeks"
+  const NW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, 'twenty five': 25, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100 };
+  const nwAlt = Object.keys(NW).sort((x, y) => y.length - x.length).join('|');
+  t = t.replace(new RegExp(`\\b(half|${nwAlt})\\s+(?:a\\s+)?(crores?|lakhs?|lacs?|thousand|millions?|days?|weeks?|months?|years?)\\b`, 'g'),
+    (m, w, u) => `${w === 'half' ? 0.5 : NW[w]} ${u}`);
+  t = t.replace(/([a-z])['\u2019]s\b/g, '$1'); // shrikanth's -> shrikanth
   t = t.replace(/\bnxt\b/g, 'next').replace(/\bprev\b/g, 'previous');
   t = t.replace(new RegExp(`\\b(${unit})\\s+(?:mnths?|mths?|mons?)\\b`, 'g'), (m, a) => `${a} month`);
   t = t.replace(new RegExp(`\\b(${unit})\\s+(?:yrs?)\\b`, 'g'), (m, a) => `${a} year`);
@@ -150,6 +163,7 @@ function loosen(question, notes) {
   });
   t = t.replace(/\b(?:already\s+expired|past\s+due|lapsed|passed\s+expiry)\b/g, 'expired');
   // words run together
+  t = t.replace(/\b(next|this|last|previous|current)(month|year|week)\b/g, '$1 $2');
   t = t.replace(/\binprogress\b/g, 'in progress').replace(/\bnotset\b/g, 'not set').replace(/\bnotcompleted\b/g, 'not completed');
   return t.replace(/\s+/g, ' ').trim();
 }
@@ -157,6 +171,7 @@ function loosen(question, notes) {
 // Repairs misspelt names and keywords using the REAL values from MySQL ("tata stel" -> "tata steel").
 // A word is changed only when exactly one real word is that close, so it never guesses between two.
 function correctTypos(text, all, notes) {
+  const fixed0 = [];
   const names = new Map(); // word -> true, from customer and incharge names
   const joined = new Map(); // "tatasteel" -> "tata steel"
   ['incharge', 'customer'].forEach((key) => (all[key] || []).forEach((opt) => {
@@ -165,17 +180,44 @@ function correctTypos(text, all, notes) {
     const core = ow.filter((w) => !SKIP.has(w));
     if (core.length > 1 && core.join('').length >= 6) joined.set(core.join(''), core.join(' '));
   }));
+  // initials of each name: "bhel" = BHARAT HEAVY ELECTRICALS LIMITED, "l&t" / "m and m" = LARSEN AND TOUBRO / MAHINDRA AND MAHINDRA
+  const acro = new Map();
+  const shortNames = new Set(); // real 2-3 letter name words such as JSW
+  ['incharge', 'customer'].forEach((key) => (all[key] || []).forEach((opt) => {
+    const ow = wordsOf(opt);
+    const initials = ow.filter((x) => x !== 'and' && x !== 'the').map((x) => x[0]).join('');
+    if (initials.length >= 2) acro.set(initials, [...(acro.get(initials) || []), ow.join(' ')]);
+    ow.forEach((x) => { if (x.length <= 3 && x.length >= 2 && /^[a-z]+$/.test(x) && !SKIP.has(x) && !STOP.has(x) && !SHORT_COMMON.has(x)) shortNames.add(x); });
+  }));
+  const oneName = (key) => { const hit = acro.get(key); return hit && new Set(hit).size === 1 ? hit[0] : ''; };
+  text = text.replace(/\b([a-z])\s*(?:&|and)\s*([a-z])\b/g, (m, a, b) => { const full = oneName(a + b); if (!full) return m; fixed0.push([m.trim(), full]); return full; });
   const vocab = [...new Set([...names.keys(), ...KEYWORDS])];
   const vocabSet = new Set(vocab);
-  const fixed = [];
-  let out = text.replace(/\b[a-z]{6,}\b/g, (w) => (joined.has(w) ? (fixed.push([w, joined.get(w)]), joined.get(w)) : w));
+  const fixed = fixed0;
+  let out = text.replace(/\b[a-z]{6,}\b/g, (w) => {
+    if (names.has(w)) return w; // already a real name (SHRIKANTH): never turn it into another name
+    if (joined.has(w)) { fixed.push([w, joined.get(w)]); return joined.get(w); }
+    if (w.length >= 8 && ![...names.keys()].some((k) => distance(w, k, 1) <= 1)) { // run-together name with a slip (taatasteel), unless a real name word is already that close (shrikanth ~ srikanth)
+      const near = [...joined.keys()].filter((k) => distance(w, k, 1) <= 1);
+      if (near.length === 1) { fixed.push([w, joined.get(near[0])]); return joined.get(near[0]); }
+    }
+    return w;
+  });
   out = out.replace(/[a-z]{3,}/g, (w, at) => {
     if (vocabSet.has(w) || STOP.has(w) || SKIP.has(w)) return w;
     if (out[at + w.length] === '/' || out[at - 1] === '/') return w; // part of an ACA Ref No
+    if (shortNames.has(w)) return w; // a real short name (JSW)
+    if (/^[bcdfghjklmnpqrstvwxyz]{3,5}$/.test(w) && !MONTHS[w]) { // short form without vowels: stl -> steel, mtrs -> motors
+      const hit = [...names.keys()].filter((v) => v.replace(/[aeiou]/g, '') === w);
+      if (hit.length === 1) { fixed.push([w, hit[0]]); return hit[0]; }
+    }
+    if (w.length >= 3 && !MONTHS[w] && !SHORT_COMMON.has(w) && oneName(w)) { fixed.push([w, oneName(w)]); return oneName(w); } // bhel
     if (w.length === 3) { // three letters: only the start of ONE real name ("raj" -> "rajesh"), never a spelling guess
       if (SHORT_COMMON.has(w) || MONTHS[w] || /^(rs|inr)$/.test(w)) return w;
       const starts = [...names.keys()].filter((v) => v.startsWith(w));
       if (starts.length === 1) { fixed.push([w, starts[0]]); return starts[0]; }
+      const swapped = [...shortNames].filter((v) => v.length === 3 && [...v].sort().join('') === [...w].sort().join('') && distance(w, v, 1) <= 1); // jws -> jsw
+      if (swapped.length === 1) { fixed.push([w, swapped[0]]); return swapped[0]; }
       return w;
     }
     const max = w.length >= 8 ? 2 : 1;
@@ -187,7 +229,23 @@ function correctTypos(text, all, notes) {
       if (d < best) { best = d; hits = [v]; } else if (d === best && d <= max) hits.push(v);
     });
     if (best <= max && hits.length === 1) { fixed.push([w, hits[0]]); return hits[0]; }
+    if (best <= max && hits.length > 1) {
+      // Tied words that are only singular/plural or spelling variants of ONE word (lakh/lakhs, month/months,
+      // complete/completed, cancelled/canceled) mean the same thing to the rules, so take the shortest.
+      const family = (v) => v.replace(/^cancell?ed$/, 'cancelled').replace(/^complete(d)?$/, 'completed').replace(/s$/, '');
+      if (hits.every((v) => KEYWORDS.includes(v)) && new Set(hits.map(family)).size === 1) { // keywords only, never customer names (cement / cements)
+        const pick = [...hits].sort((a, b) => a.length - b.length)[0];
+        fixed.push([w, pick]);
+        return pick;
+      }
+      const same = hits.filter((v) => v[0] === w[0]); // still tied: the word that starts with the same letter (ubilled -> unbilled)
+      if (same.length === 1) { fixed.push([w, same[0]]); return same[0]; }
+    }
     if (best <= max) return w; // two real words are equally close: do not guess
+    if (w.length >= 6 && w.length <= 7) { // a bigger slip in a longer word (unbild -> unbilled): same first and last letter, only one candidate
+      const far = vocab.filter((v) => v.length >= 7 && v[0] === w[0] && v[v.length - 1] === w[w.length - 1] && isSubsequence(w, v));
+      if (far.length === 1) { fixed.push([w, far[0]]); return far[0]; }
+    }
     const longer = vocab.filter((v) => v.length > w.length && v.startsWith(w)); // "gajen" -> "gajendra", "pend" -> "pending"
     if (longer.length === 1) { fixed.push([w, longer[0]]); return longer[0]; }
     return w;
@@ -199,9 +257,9 @@ function correctTypos(text, all, notes) {
 // =====================================================================================
 // Amount conditions: "value above 50 lakhs", "unbilled below 2 lakhs", "billed between 10 lakhs and 1 crore"
 // =====================================================================================
-const UNIT = { crore: 1e7, crores: 1e7, cr: 1e7, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, k: 1e3, thousand: 1e3, million: 1e6 };
+const UNIT = { l: 1e5, lk: 1e5, lks: 1e5, mn: 1e6, mil: 1e6, millions: 1e6, crore: 1e7, crores: 1e7, cr: 1e7, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, k: 1e3, thousand: 1e3, million: 1e6 };
 // A number with an optional unit. A number followed by days / weeks / months / years is NOT an amount.
-const NUM = '(\\d[\\d,]*(?:\\.\\d+)?)\\s*(crores?|cr|lakhs?|lacs?|k|thousand|million)?\\b(?!\\s*(?:days?|weeks?|months?|years?|%))';
+const NUM = '(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s*(crores?|cr|lakhs?|lacs?|lks?|l|k|thousand|millions?|mn|mil)\\b|\\b(?!\\s*(?:days?|weeks?|months?|years?|%)))';
 const RS = '(?:rs\\.?|inr|\\u20b9)?\\s*';
 const OP_WORDS = 'greater than or equal to|more than or equal to|not less than|no less than|less than or equal to|lesser than or equal to|not more than|no more than|above|over|greater than|more than|exceeding|exceeds|higher than|bigger than|at least|minimum|min|upto|up to|at most|maximum|max|within|below|under|less than|lesser than|lower than';
 const BETWEEN_RE = new RegExp(`\\b(?:between|range(?:\\s+of)?)\\s*${RS}${NUM}\\s*(?:and|to|&|-|\\u2013|\\u2014)\\s*${RS}${NUM}`, 'g');
@@ -233,7 +291,11 @@ function moneyColumns() {
 // column, min, max, label } or null when there is none. Several conditions on the SAME column are combined.
 function parseAmounts(text, notes) {
   const cols = moneyColumns();
-  let t = String(text).toLowerCase().replace(/\bnot billed\b|\byet to be billed\b|\byet to bill\b/g, 'unbilled  ');
+  let t = String(text).toLowerCase()
+    .replace(/\b(?:fully|completely|entirely|totally)\s+billed\b/g, 'zero unbilled') // everything is billed = nothing unbilled
+    .replace(/\b(?:nothing\s+(?:is\s+|has\s+been\s+)?billed|no\s+billing|not\s+billed\s+at\s+all|never\s+billed)\b/g, 'zero billed')
+    .replace(/\bwithout\s+(unbilled|billed)\b/g, 'zero $1')
+    .replace(/\bnot billed\b|\byet to be billed\b|\byet to bill\b/g, 'unbilled  ');
   const conds = []; // { i, col?, min?, max?, text }
   const blank = (m) => ' '.repeat(m.length);
 
@@ -272,11 +334,12 @@ function parseAmounts(text, notes) {
     return blank(m);
   });
   t = t.replace(HAS_RE, (m, a, i) => {
+    if (conds.length) return m; // another condition (above / below / between / zero) already says what is wanted
     conds.push({ i, col: cols[a], min: 0.01, text: 'above ₹0' });
     return m; // the words stay: "with billed value above 5 lakhs" still needs "billed" to find the column
   });
   if (!conds.length) { // just the word "unbilled" / "billed" with no number: projects that have such an amount
-    const bare = /\d/.test(t) ? null : t.match(/\b(unbilled|billed)\b/); // with a number left over, the question is something else
+    const bare = /\d/.test(t.replace(/\b20\d{2}\b/g, ' ')) ? null : t.match(/\b(unbilled|billed)\b/); // a year is fine; any other number left over means the question is something else
     if (!bare) return null;
     conds.push({ i: bare.index, col: cols[bare[1]], min: 0.01, text: 'above \u20b90' });
   }
@@ -320,8 +383,8 @@ function findStatuses(text, available, notes) {
     ['in progress', 'not set'].forEach((n) => want.add(n));
     notes.push('"Pending" was read as In progress + Not set (everything that is not Completed or Cancelled).');
   } else if (/\b(completed?|finished|done|closed)\b/.test(t)) want.add('completed');
-  if (/\b(cancell?ed|cancell?ation)\b/.test(t)) want.add('order cancelled');
-  if (/\b(in progress|ongoing|on going|running|active|wip|work in progress|underway)\b/.test(t)) want.add('in progress');
+  if (/\b(cancell?ed|cancell?ation|cancel|terminated)\b/.test(t)) want.add('order cancelled');
+  if (/\b(in progress|progress|ongoing|on going|running|active|wip|work in progress|underway)\b/.test(t)) want.add('in progress');
   if (/\b(not set|no status|without status|blank status|empty status|status (is )?(blank|empty))\b/.test(t)) want.add('not set');
   return available.filter((o) => want.has(String(o).toLowerCase()));
 }
@@ -334,9 +397,16 @@ const MONTHS = {
 
 function parseByRules(question, all, now) {
   const notes = [];
-  const q = correctTypos(loosen(question, notes), all, notes); // spelling mistakes and short forms first
+  // ACA Ref No written loosely (ACAPL/2/25-26, acapl 02 2025-26) -> ACAPL/02/25-26
+  const refPrefix = String(((all.acaRef || [])[0] || 'ACAPL/').split('/')[0] || 'ACAPL').toLowerCase().replace(/[^a-z]/g, '') || 'acapl';
+  const tidyRefs = String(question).replace(new RegExp(`\\b${refPrefix}\\s*[\\/\\-\\s]\\s*(\\d{1,3})\\s*[\\/\\-\\s]\\s*(?:20)?(\\d{2})\\s*[-\\/]\\s*(?:20)?(\\d{2})\\b`, 'gi'),
+    (m, n, a, b) => `${refPrefix}/${pad(Number(n))}/${a}-${b}`);
+  const q = loosen(correctTypos(loosen(tidyRefs, notes), all, notes), notes); // short forms, spelling mistakes, then short forms again
   const filters = emptyFilters();
-  const words = wordsOf(q);
+  // Date phrases (this week, next quarter, today ...) are never part of a customer or incharge name, so they are
+  // taken out before the names are looked for (a customer called "THIS WEEK TRADERS" must not tick on "this week").
+  const nameQ = q.replace(/\b(?:this|current|next|last|previous|coming|upcoming|past)\s+(?:weeks?|months?|years?|quarters?|fortnight|fy|financial\s+year|fiscal\s+year)\b|\b(?:today|tomorrow|yesterday|fortnight|weeks?|quarter)\b/g, ' ');
+  const words = wordsOf(nameQ);
   const qSet = new Set(words);
   const qSpaced = ' ' + words.join(' ') + ' ';
 
@@ -351,8 +421,18 @@ function parseByRules(question, all, now) {
   // ---- Year (the financial year of the records): 2025-26, 2025-2026, "FY 2025", "year 2025" ----
   const years = new Set();
   let rest = q.toLowerCase();
+  const nowY = now.getFullYear();
+  const nowM = now.getMonth() + 1;
+  const fyNow = nowM >= 4 ? nowY : nowY - 1; // the financial year runs April to March
+  const fyLabel = (start) => `${start}-${pad((start + 1) % 100)}`;
+  rest = rest.replace(/\b(current|this|last|previous|next)\s+(?:financial\s+year|fiscal\s+year|fiscal|fy|f\.y\.)(?!\s*\d)/g, (mm, w) => {
+    years.add(fyLabel(fyNow + ({ current: 0, this: 0, last: -1, previous: -1, next: 1 })[w]));
+    return ' ';
+  });
+  rest = rest.replace(/\b(?:fy|f\.y\.|financial year|year)\s*:?\s*(\d{2})\s*[-\/–]\s*(\d{2})\b/g, (mm, a, b) => { years.add(`20${a}-${b}`); return ' '; });
+  rest = rest.replace(/\bfy\s*(\d{2})\b(?![-\/]\d)/g, (mm, a) => { years.add(`20${a}`); return ' '; });
   rest = rest.replace(/\b(20\d{2})\s*[-\/–]\s*(\d{2,4})\b(?![-\/]\d)/g, (all_, a, b) => { years.add(`${a}-${b.slice(-2)}`); return ' '; });
-  rest = rest.replace(/\b(?:fy|f\.y\.|financial year|year)\s*:?\s*(20\d{2})\b/g, (all_, a) => { years.add(a); return ' '; });
+  rest = rest.replace(/(?<!(?:q[1-4]|quarter)\s+(?:of\s+)?)\b(?:fy|f\.y\.|financial year|year)\s*:?\s*(20\d{2})\b/g, (all_, a) => { years.add(a); return ' '; });
   const availYears = all.year || [];
   years.forEach((v) => {
     const hits = /^\d{4}$/.test(v) ? availYears.filter((o) => o.startsWith(v)) : availYears.filter((o) => norm(o) === v);
@@ -364,6 +444,10 @@ function parseByRules(question, all, now) {
   // Anything that is an ACA Ref No (ACAPL/01/25-26) is removed first so it is not read as a date.
   rest = rest.replace(/[a-z]+\/\d+\/\d{2}-\d{2}/g, ' ');
   const days = [];
+  const monAlt = Object.keys(MONTHS).sort((x, y) => y.length - x.length).join('|');
+  const pushDay = (yy, mm, dd) => { const day = validDay(`${yy}-${pad(mm)}-${pad(dd)}`); if (day) days.push(day); return day ? ' ' : null; };
+  rest = rest.replace(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?[\\s\\-\\/.]*(?:of\\s+)?(${monAlt})\\.?[\\s\\-\\/.,]*(20\\d{2})\\b`, 'g'), (m, d, mo, yy) => { const r = pushDay(yy, MONTHS[mo], d); return r === null ? m : r; });
+  rest = rest.replace(new RegExp(`\\b(${monAlt})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*,?\\s*(20\\d{2})\\b`, 'g'), (m, mo, d, yy) => { const r = pushDay(yy, MONTHS[mo], d); return r === null ? m : r; });
   rest = rest.replace(/\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})\b/g, (m, y1, m1, d1, d2, m2, y2) => {
     const day = validDay(y1 ? `${y1}-${m1}-${d1}` : `${y2}-${pad(m2)}-${pad(d2)}`);
     if (day) days.push(day);
@@ -387,13 +471,49 @@ function parseByRules(question, all, now) {
   const y = now.getFullYear();
   const m = now.getMonth() + 1;
   let next;
+  let past;
+  let qm;
+  let yrs;
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const weekStart = (d) => addDays(d, -((d.getDay() + 6) % 7)); // weeks start on Monday
   if (days.length) {
     days.sort();
     if (days.length >= 2) [from, to] = [days[0], days[days.length - 1]];
     else if (/\b(before|until|till|upto|up to|by)\b/.test(rest)) to = days[0];
     else if (/\b(after|since|from)\b/.test(rest)) from = days[0];
     else from = to = days[0];
-  } else if ((next = rest.match(/\b(?:next|within(?: the next)?)\s+(\d{1,4})\s*(day|week|month)s?\b/))) {
+  } else if (/\btoday\b/.test(rest)) from = to = ymd(today);
+  else if (/\btomorrow\b/.test(rest)) from = to = ymd(addDays(today, 1));
+  else if (/\byesterday\b/.test(rest)) from = to = ymd(addDays(today, -1));
+  else if ((yrs = rest.match(/\b(?:between|from)\s+(20\d{2})\s*(?:and|to|till|until|-)\s*(20\d{2})\b/))) {
+    const lo = Math.min(Number(yrs[1]), Number(yrs[2]));
+    const hi = Math.max(Number(yrs[1]), Number(yrs[2]));
+    [from, to] = [`${lo}-01-01`, `${hi}-12-31`];
+    notes.push(`${lo} to ${hi} was used as the PO expiry period. (For financial years, write FY ${lo} or ${lo}-${pad((lo + 1) % 100)}.)`);
+  } else if ((past = rest.match(/\b(?:last|past|previous)\s+(\d{1,4})\s*(day|week|month|year)s?\b/))) {
+    const n = Number(past[1]);
+    const start = past[2] === 'month' ? new Date(y, now.getMonth() - n, today.getDate())
+      : past[2] === 'year' ? new Date(y - n, now.getMonth(), today.getDate()) : addDays(today, -n * (past[2] === 'week' ? 7 : 1));
+    from = ymd(start);
+    to = ymd(today);
+  } else if (/\bfortnight\b/.test(rest)) {
+    if (/\b(last|past|previous)\b/.test(rest)) [from, to] = [ymd(addDays(today, -14)), ymd(today)];
+    else [from, to] = [ymd(today), ymd(addDays(today, 14))];
+  } else if (/\b(this|current) week\b/.test(rest)) [from, to] = [ymd(weekStart(today)), ymd(addDays(weekStart(today), 6))];
+  else if (/\bnext week\b/.test(rest)) [from, to] = [ymd(addDays(weekStart(today), 7)), ymd(addDays(weekStart(today), 13))];
+  else if (/\b(last|previous) week\b/.test(rest)) [from, to] = [ymd(addDays(weekStart(today), -7)), ymd(addDays(weekStart(today), -1))];
+  else if ((qm = rest.match(/\b(this|current|next|last|previous)\s+quarter\b/))) {
+    const startMonth = (Math.floor((m - 1) / 3) + ({ this: 0, current: 0, next: 1, last: -1, previous: -1 })[qm[1]]) * 3 + 1;
+    [from, to] = [monthRange(y, startMonth)[0], monthRange(y, startMonth + 2)[1]];
+  } else if ((qm = rest.match(/\b(?:q([1-4])|(first|second|third|fourth|1st|2nd|3rd|4th)\s+quarter)(?:\s+(?:of\s+)?(?:fy\s*)?(20\d{2}))?/))) {
+    const num = qm[1] ? Number(qm[1]) : ({ first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4 })[qm[2]];
+    const fy = qm[3] ? Number(qm[3]) : fyNow;
+    const startMonth = [4, 7, 10, 1][num - 1];
+    const calYear = num === 4 ? fy + 1 : fy;
+    [from, to] = [monthRange(calYear, startMonth)[0], monthRange(calYear, startMonth + 2)[1]];
+    notes.push(`Q${num} (financial year quarter, Q1 starts in April) was read as ${show(from)} to ${show(to)}.`);
+  } else if (/\b(?:by|before|until|till)\s+(?:the\s+)?end\s+of\s+(?:this|the|current)\s+year\b/.test(rest)) to = `${y}-12-31`;
+  else if ((next = rest.match(/\b(?:next|within(?: the next)?)\s+(\d{1,4})\s*(day|week|month)s?\b/))) {
     const n = Number(next[1]);
     const end = next[2] === 'month' ? new Date(y, now.getMonth() + n, today.getDate())
       : new Date(y, now.getMonth(), today.getDate() + n * (next[2] === 'week' ? 7 : 1));
@@ -412,6 +532,10 @@ function parseByRules(question, all, now) {
     if (monthWord) {
       const useYear = yearWord ? Number(yearWord[1]) : y;
       [from, to] = monthRange(useYear, MONTHS[monthWord]);
+      const rel = rest.match(new RegExp(`\\b(before|prior to|after|since|by|until|till|upto|up to)\\s+(?:the\\s+)?(?:end\\s+of\\s+)?${monthWord}\\b`));
+      if (rel && /before|prior/.test(rel[1])) { to = ymd(new Date(useYear, MONTHS[monthWord] - 1, 0)); from = ''; }
+      else if (rel && /after|since/.test(rel[1])) { from = ymd(new Date(useYear, MONTHS[monthWord], 1)); to = ''; }
+      else if (rel) from = '';
       if (!yearWord) notes.push(`No year was given, so ${useYear} was used for the PO expiry.`);
     } else if (yearWord) {
       [from, to] = [`${yearWord[1]}-01-01`, `${yearWord[1]}-12-31`];
