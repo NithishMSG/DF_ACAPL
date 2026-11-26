@@ -28,12 +28,6 @@
         <button id="tab-entry" class="tab" type="button" role="tab" aria-selected="false">Entry</button>
         <button id="tab-custom" class="tab" type="button" role="tab" aria-selected="false">Custom</button>
       </div>
-      <!-- "Ask in plain words": a local AI (Ollama) fills in the filters below. It never touches the data. -->
-      <form id="ask-form" class="ask" autocomplete="off">
-        <span id="ask-msg" class="ask-msg" role="status"></span>
-        <input id="ask-input" type="text" maxlength="500" placeholder="Ask in plain words: Gajendra, expiring next month" aria-label="Ask in plain words (fills in the filters)" />
-        <button id="ask-btn" class="btn" type="submit" title="Fill in the filters from your question (replaces the current filters)">Ask</button>
-      </form>
     </nav>
   </div>
 
@@ -122,6 +116,7 @@
         <svg class="dl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>
             <span>Download</span>
       </button>
+      <input id="table-search" class="table-search" type="search" placeholder="Search in the table..." autocomplete="off" maxlength="100" aria-label="Search the text of the table below" title="Type any word or number to show only the matching rows. Several words must all match." />
       <p id="status" role="status">Loading...</p>
     </div>
 

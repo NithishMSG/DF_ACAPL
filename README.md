@@ -1,21 +1,15 @@
 # Data Filtering: Adarsha Control and Automation Limited
 
-A web app that runs on your own computer. It reads the project backlog from a MySQL database and shows it in a table with filters, charts, Excel downloads, an "Ask in plain words" box, and an Entry tab for adding, editing and deleting projects.
+A web app that runs on your own computer. It reads the project backlog from a MySQL database and shows it in a table with filters, charts, Excel downloads, a Custom report tab, and an Entry tab for adding, editing and deleting projects.
 
 ## What it does
 
-- **Projects table** with filters for ACA Ref No, Year, Project Incharge, Customer, Procurement Status, Amount (Value / Billed / Unbilled) and PO Expiry Date. Click a row to see its details. Click a column title to sort. The Total row adds up all matching projects.
+- **Projects table** with filters for ACA Ref No, Year, Project Incharge, Customer, Procurement Status, Amount (Value / Billed / Unbilled) and PO Expiry Date. Click a row to see its details. The **search box** under the table (next to Download) keeps only the rows that contain what you type; several words must all match, matches are highlighted, and the Total follows the rows shown. Click a column title to sort. The Total row adds up all matching projects.
 - **Charts** (the bar chart and pie chart are drawn with [Chart.js](https://www.chartjs.org)):
   - **PO Expiry:** the number of POs expiring in each month of the chosen year.
   - **Procurement Status:** bars that follow the filters, with the count at the end of each bar. Point at a bar to see its count and percentage. **Click a bar to filter the table by that status** (click it again to remove the filter). Clicking a table row outlines that project's status bar.
   - **Pie chart:** sample data for now. Point at a slice, or at a line in the legend, to see its value and percentage.
 - **Excel download:** the whole filtered table, or one selected project.
-- **Ask in plain words:** type a question and the filters fill in by themselves, for example:
-  - `completed projects`
-  - `Gajendra, expiring next month`
-  - `tata value above 2 crore FY 2025`
-  - `unbilled below 2 lakhs`
-  - `pending projects expiring within 3 months`
 - **Entry tab** (password protected): add, update and delete projects.
 - **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, and a Download button (Excel). For example:
   - `customer, value and billed of tata`
@@ -23,7 +17,7 @@ A web app that runs on your own computer. It reads the project backlog from a My
   - `show customer, po expiry date for FY 2025-26 with value above 50 lakhs`
   - `all columns of completed projects`
 
-  No columns named = the main table columns. The columns you can ask for are the ones in `config.js` (`listColumns` and `exportExtraColumns`). The conditions are understood the same way as in the Ask box.
+  No columns named = the main table columns. The columns you can ask for are the ones in `config.js` (`listColumns` and `exportExtraColumns`). Conditions are written in plain words (names, status, year, amounts, expiry dates) and spelling mistakes are repaired.
 
 ## What you need
 
@@ -80,10 +74,10 @@ On start, the server checks the database and every year table. If a column name 
 package.json     the packages the app needs (dotenv, express, mysql2, chart.js)
 node_modules/    the installed packages (made by npm install, never uploaded)
 config.js        table and column names, widths, status bars
-server.js        web server, Entry password and lock, Excel routes, /api/ask,
+server.js        web server, Entry password and lock, Excel routes, /api/report,
                  and /vendor (serves Chart.js from node_modules)
 queries.js       all database queries (view, filter, add, edit, delete)
-ask.js           turns a typed question into filters (and, for the Custom tab, into columns + filters)
+ask.js           turns a typed Custom-tab request into columns + filters
 excel.js         builds the .xlsx download files
 public/
   index.html     the page
@@ -93,7 +87,7 @@ public/
   logo.png       company logo
 ```
 
-## Ask box: what it understands
+## Custom tab: what it understands
 
 - **Names:** project incharge, customer, ACA Ref No.
 - **Year:** `2025-26`, `FY 2025`.
@@ -103,7 +97,7 @@ public/
 
 - **Mistakes and short forms:** spelling mistakes in names and keywords (`tata stel`, `complted`), part of a name (`gajen`), and short forms (`nxt mnth`, `wip`, `done`) are repaired and shown in a note, for example `Read "stel" as "steel"`.
 
-Ask and the Custom tab work fully offline. It uses no AI and no internet. If it finds nothing, it says so and shows examples.
+The Custom tab works fully offline. It uses no AI and no internet. If it finds nothing, it says so and shows examples.
 
 ## Safety
 

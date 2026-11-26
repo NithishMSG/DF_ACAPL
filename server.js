@@ -144,16 +144,8 @@ app.get('/api/export/project', wrap(async (req, res) => {
   sendExcel(res, excel.projectWorkbook(rows), `${excel.safeName(acaRef)}_${excel.safeName(year)}.xlsx`);
 }));
 
-// 5c) API: "Ask in plain words". Turns a question into the SAME filters the page already has.
-//     It only READS the list of real names from MySQL (to check spelling); it never changes data.
-app.post('/api/ask', wrap(async (req, res) => {
-  const question = req.body && typeof req.body.question === 'string' ? req.body.question : '';
-  const all = await queries.getOptions(pool, readFilters({})); // every real value, no filters
-  res.json(await ask.askToFilters(question, all));
-}));
-
-// 5d) API: the Custom tab (report chat). A typed request becomes COLUMNS + the usual filters; the answer
-//     holds only those columns of the matching projects. Read-only, like the Ask box.
+// 5c) API: the Custom tab (report chat). A typed request becomes COLUMNS + the usual filters; the answer
+//     holds only those columns of the matching projects. Read-only.
 app.post('/api/report', wrap(async (req, res) => {
   const question = req.body && typeof req.body.question === 'string' ? req.body.question : '';
   const all = await queries.getOptions(pool, readFilters({})); // every real name, to check spelling

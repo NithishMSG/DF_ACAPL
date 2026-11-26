@@ -4,6 +4,7 @@ const el = {
   status: document.getElementById('status'),
   thead: document.querySelector('#projects thead'),
   tbody: document.querySelector('#projects tbody'),
+  search: document.getElementById('table-search'),
   tfoot: document.querySelector('#projects tfoot'),
   colgroup: document.querySelector('#projects colgroup'),
   expiryFrom: document.getElementById('expiryFrom'),
@@ -40,9 +41,6 @@ const boxes = {};                                       // the dropdown pieces, 
 let settings = null;                                    // column info from the server
 let refreshTicket = 0;                                  // used to ignore out-of-date answers
 let timer = null;
-// After the Ask box fills the filters, its ticks are kept even when no project matches them (SHRIKANTH + this week),
-// so the table shows 0 projects instead of silently dropping the tick. Changing a filter by hand turns this off.
-let keepAskTicks = false;
 
 // ---------- Helpers ----------
 // Every request goes through here. Once Entry is unlocked, its secret code is sent too.
@@ -276,7 +274,6 @@ function renderDropdown(filter) {
 // Called whenever a tick changes: update the screen now, ask MySQL shortly after
 // (the short wait lets you tick several boxes quickly without many requests).
 function selectionChanged() {
-  keepAskTicks = false;
   FILTERS.forEach(renderDropdown);
   el.details.classList.add('hidden');
   clearTimeout(timer);
@@ -309,10 +306,6 @@ async function refresh() {
     FILTERS.forEach(({ key }) => {
       options[key] = fresh[key];
       const allowed = new Set(fresh[key]);
-      if (keepAskTicks) { // keep what Ask ticked, and show it in the list too
-        options[key] = [...fresh[key], ...state[key].filter((v) => !allowed.has(v))];
-        return;
-      }
       const kept = state[key].filter((v) => allowed.has(v));
       if (kept.length !== state[key].length) {
         state[key] = kept;
@@ -472,8 +465,62 @@ function rupeeIcon() {
   return svg;
 }
 
+// ---------- Search inside the table ----------
+// The search box under the table keeps only the rows (of the already filtered result) whose shown text contains
+// EVERY typed word (any capital/small letters). It looks at the table columns, in the form they are shown
+// (12,34,567) and as the plain number (1234567). The charts and the left filters are not touched.
+function searchWords() {
+  return el.search.value.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+function rowSearchText(row) {
+  return settings.listColumns.map((c) => {
+    const raw = row[c.column];
+    if (raw === null || raw === undefined) return '';
+    return formatValue(raw, c.type) + ' ' + String(raw);
+  }).join(' | ').toLowerCase();
+}
+
+// Shows the text with the searched words marked (text is added as text, never as HTML).
+function appendMarked(td, text, words) {
+  if (!words.length) { td.textContent = text; return false; }
+  const lower = text.toLowerCase();
+  const spans = [];
+  words.forEach((w) => {
+    for (let i = lower.indexOf(w); i !== -1; i = lower.indexOf(w, i + w.length)) spans.push([i, i + w.length]);
+  });
+  if (!spans.length) { td.textContent = text; return false; }
+  spans.sort((x, y) => x[0] - y[0]);
+  const merged = [];
+  spans.forEach((s) => {
+    const last = merged[merged.length - 1];
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+    else merged.push(s.slice());
+  });
+  let pos = 0;
+  merged.forEach(([s, e]) => {
+    if (s > pos) td.appendChild(document.createTextNode(text.slice(pos, s)));
+    const mark = document.createElement('mark');
+    mark.textContent = text.slice(s, e);
+    td.appendChild(mark);
+    pos = e;
+  });
+  if (pos < text.length) td.appendChild(document.createTextNode(text.slice(pos)));
+  return true;
+}
+
 function renderTable(rows, count, totals) {
   loaded = { rows, count, totals };
+  const words = searchWords();
+  const allRows = rows;
+  if (words.length) {
+    rows = rows.filter((row) => { const t = rowSearchText(row); return words.every((w) => t.includes(w)); });
+    // The Total follows the rows that are shown (the search covers the rows loaded on this page).
+    totals = {};
+    settings.listColumns.filter((c) => c.type === 'money').forEach((c) => {
+      totals[c.column] = rows.reduce((sum, r) => sum + (Number(r[c.column]) || 0), 0);
+    });
+  }
   el.tbody.innerHTML = '';
   const fragment = document.createDocumentFragment();
 
@@ -490,13 +537,16 @@ function renderTable(rows, count, totals) {
       if (neverCut) td.title = full; // the column is narrow, so the full text is also shown on hover
       if (full.length > MAX_CHARS && !neverCut) {
         // Show the first 13 characters and "..."; the full text appears on hover or click.
-        td.textContent = full.slice(0, MAX_CHARS) + '...';
+        const shownText = full.slice(0, MAX_CHARS);
+        const hitShown = appendMarked(td, shownText, words);
+        td.appendChild(document.createTextNode('...'));
+        if (!hitShown && words.some((w) => full.toLowerCase().includes(w))) td.classList.add('hit-hidden'); // the match is in the cut part
         td.className += ' long';
         td.addEventListener('mouseenter', () => showFull(td, full));
         td.addEventListener('mouseleave', hideFull);
         td.addEventListener('click', () => showFull(td, full));
       } else {
-        td.textContent = full;
+        appendMarked(td, full, words);
       }
       tr.appendChild(td);
     });
@@ -540,7 +590,11 @@ function renderTable(rows, count, totals) {
   el.tfoot.innerHTML = '';
   el.tfoot.appendChild(foot);
 
-  if (rows.length === 0) {
+  if (words.length) {
+    const more = count > allRows.length ? ` Only the first ${allRows.length} of ${count} loaded projects were searched; use the filters to narrow down.` : '';
+    if (rows.length === 0) setStatus(`No project contains "${el.search.value.trim()}".` + more);
+    else setStatus(`Search: ${rows.length} of ${allRows.length} project${allRows.length === 1 ? '' : 's'} match. The Total is for these rows.` + more);
+  } else if (rows.length === 0) {
     setStatus('No projects match these filters.');
   } else if (count > rows.length) {
     setStatus(`Showing the first ${rows.length} of ${count} projects (the Total covers all ${count}). Use the filters to narrow down.`);
@@ -548,6 +602,13 @@ function renderTable(rows, count, totals) {
     setStatus(`Showing ${count} project${count === 1 ? '' : 's'}. Click a row to see its details.`);
   }
 }
+
+let searchTimer = null;
+el.search.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { hideFull(); renderTable(loaded.rows, loaded.count, loaded.totals); }, 120);
+});
+el.search.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.search.value) { e.stopPropagation(); el.search.value = ''; el.search.dispatchEvent(new Event('input')); } });
 
 // ---------- Status chart and PO expiry list ----------
 let lastData = null;
@@ -1259,6 +1320,7 @@ function entryMessage(text, isError = false) {
 }
 
 function entrySetMode(mode, ref) {
+  if (typeof entryHideDeleteBox === 'function') entryHideDeleteBox();
   entry.mode = mode;
   const editing = mode === 'edit';
   entryUI.title.textContent = editing ? 'Edit project ' + ref : 'New project';
@@ -1494,23 +1556,84 @@ async function entryUpdate() {
   }
 }
 
-async function entryDelete() {
+// Deleting asks for confirmation ON THIS SCREEN (a red box under the buttons), not in a browser pop-up.
+let deleteBox = null;
+
+function entryHideDeleteBox() {
+  if (deleteBox) { deleteBox.remove(); deleteBox = null; }
+  [entryUI.add, entryUI.update, entryUI.del, entryUI.clear].forEach((b) => { b.disabled = false; });
+}
+
+function entryAskDelete() {
+  if (deleteBox) return;
   const ref = entryUI.ref.value.trim();
-  if (!window.confirm(`Delete project ${ref} from ${entryUI.year.value}?\n\nThis cannot be undone.`)) return;
+  const valueOf = (column) => {
+    const box = entry.inputs.get(column);
+    return box && box.input && box.input.value ? String(box.input.value).trim() : '';
+  };
+  const facts = [
+    ['ACA Ref No', ref],
+    ['Year', entryUI.year.value],
+    ['Customer', valueOf(settings.columns.customer)],
+    ['Project Incharge', valueOf(settings.columns.incharge)],
+    ['Value (INR)', valueOf(settings.totalColumn)],
+  ].filter(([, v]) => v);
+
+  deleteBox = document.createElement('div');
+  deleteBox.className = 'delete-confirm';
+  deleteBox.setAttribute('role', 'alertdialog');
+  deleteBox.setAttribute('aria-label', 'Confirm delete');
+  const title = document.createElement('h4');
+  title.textContent = 'Are you sure you want to delete this project?';
+  const list = document.createElement('dl');
+  facts.forEach(([name, value]) => {
+    const dt = document.createElement('dt'); dt.textContent = name;
+    const dd = document.createElement('dd'); dd.textContent = value;
+    list.append(dt, dd);
+  });
+  const warn = document.createElement('p');
+  warn.className = 'delete-warn';
+  warn.textContent = 'This cannot be undone.';
+  const row = document.createElement('div');
+  row.className = 'entry-actions';
+  const yes = document.createElement('button');
+  yes.type = 'button';
+  yes.className = 'btn btn-delete-yes';
+  yes.textContent = 'Yes, delete this project';
+  const no = document.createElement('button');
+  no.type = 'button';
+  no.className = 'btn';
+  no.textContent = 'No, keep it';
+  row.append(no, yes);
+  deleteBox.append(title, list, warn, row);
+  entryUI.del.closest('.entry-actions').after(deleteBox);
+  // While the question is open the other buttons wait, so nothing else is changed by mistake.
+  [entryUI.add, entryUI.update, entryUI.del, entryUI.clear].forEach((b) => { b.disabled = true; });
+  no.addEventListener('click', () => { entryHideDeleteBox(); entryMessage('Delete cancelled. The project was not changed.'); });
+  yes.addEventListener('click', () => entryDelete(yes));
+  no.focus(); // the safe answer is the one under the keyboard
+  deleteBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+async function entryDelete(yesButton) {
+  const ref = entryUI.ref.value.trim();
+  if (yesButton) { yesButton.disabled = true; yesButton.textContent = 'Deleting...'; }
   try {
     await postJSON('/api/entry/delete', { year: entryUI.year.value, key: entry.key });
+    entryHideDeleteBox();
     entryReset();
     entryMessage(`Project ${ref} was deleted.`);
     entryLoadRefs();
     refresh(); // update the Projects tab
   } catch (err) {
+    entryHideDeleteBox();
     entryMessage('Could not delete the project: ' + err.message, true);
   }
 }
 
 entryUI.add.addEventListener('click', entryAdd);
 entryUI.update.addEventListener('click', entryUpdate);
-entryUI.del.addEventListener('click', entryDelete);
+entryUI.del.addEventListener('click', entryAskDelete);
 entryUI.load.addEventListener('click', entryLoad);
 entryUI.ref.addEventListener('keydown', (e) => { if (e.key === 'Enter') entryLoad(); });
 // Picking a ref from the list (or leaving the box after typing) updates the Year box straight away.
@@ -1519,6 +1642,9 @@ entryUI.clear.addEventListener('click', () => { entryReset(); entryMessage(''); 
 entryUI.year.addEventListener('change', async () => {
   await entryBuildFields();
   entryLoadRefs();
+});
+document.addEventListener('keydown', (e) => { // Esc answers "No" to the delete question
+  if (e.key === 'Escape' && deleteBox) { entryHideDeleteBox(); entryMessage('Delete cancelled. The project was not changed.'); }
 });
 document.getElementById('tab-projects').addEventListener('click', () => showTab('projects'));
 document.getElementById('tab-entry').addEventListener('click', () => showTab('entry'));
@@ -1549,62 +1675,6 @@ document.getElementById('details-edit').addEventListener('click', async () => {
 document.getElementById('entry-unlock').addEventListener('click', entryUnlock);
 lockUI.password.addEventListener('keydown', (e) => { if (e.key === 'Enter') entryUnlock(); });
 document.getElementById('entry-lockbtn').addEventListener('click', entryLockNow);
-
-// ---------- Ask in plain words ----------
-// The question is sent to the server, which answers with the same filters the dropdowns use.
-// The page then ticks those filters (replacing the current ones) and reloads the table.
-const askUI = {
-  form: document.getElementById('ask-form'),
-  input: document.getElementById('ask-input'),
-  btn: document.getElementById('ask-btn'),
-  msg: document.getElementById('ask-msg'),
-};
-
-function askMessage(text, isError = false) {
-  askUI.msg.textContent = text;
-  askUI.msg.title = text;
-  askUI.msg.className = 'ask-msg' + (isError ? ' error' : '');
-}
-
-askUI.form.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const question = askUI.input.value.trim();
-  if (!question) { askMessage('Type a question first.', true); return; }
-  askUI.btn.disabled = true;
-  askUI.input.disabled = true;
-  askMessage('Thinking...');
-  try {
-    const result = await postJSON('/api/ask', { question });
-    const notes = (result.notes || []).join(' ');
-    if (result.empty) { // nothing understood: leave the current filters as they are
-      askMessage(notes || 'I could not find any filter in that question.', true);
-      return;
-    }
-    await showTab('projects'); // the answer is shown on the Projects tab
-    FILTERS.forEach(({ key }) => {
-      state[key] = Array.isArray(result.filters[key]) ? result.filters[key] : [];
-      boxes[key].search.value = '';
-    });
-    el.expiryFrom.value = result.filters.expiryFrom || '';
-    el.expiryTo.value = result.filters.expiryTo || '';
-    el.amountColumn.value = result.filters.amountColumn || el.amountColumn.options[0].value;
-    el.amountMin.value = result.filters.amountMin === '' || result.filters.amountMin == null ? '' : result.filters.amountMin;
-    el.amountMax.value = result.filters.amountMax === '' || result.filters.amountMax == null ? '' : result.filters.amountMax;
-    closeAllPanels();
-    el.details.classList.add('hidden');
-    FILTERS.forEach(renderDropdown);
-    clearTimeout(timer);
-    keepAskTicks = true;
-    const data = await refresh();
-    const none = data && data.count === 0 ? 'No project matches these filters.' : '';
-    askMessage(('Filters set \u2014 ' + result.summary + (none ? ' | ' + none : '') + (notes ? ' | ' + notes : '')).trim());
-  } catch (err) {
-    askMessage('Could not use that question: ' + err.message, true);
-  } finally {
-    askUI.btn.disabled = false;
-    askUI.input.disabled = false;
-  }
-});
 
 // ---------- Custom tab: ask for a report in plain words ----------
 // The chat box sends the request to /api/report. The server answers with the chosen columns and the matching rows;
@@ -1801,7 +1871,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 el.reset.addEventListener('click', () => {
-  keepAskTicks = false;
   FILTERS.forEach(({ key }) => {
     state[key] = [];
     boxes[key].search.value = '';
@@ -1811,6 +1880,7 @@ el.reset.addEventListener('click', () => {
   el.amountColumn.selectedIndex = 0;
   el.amountMin.value = '';
   el.amountMax.value = '';
+  el.search.value = '';
   closeAllPanels();
   el.details.classList.add('hidden');
   refresh();
