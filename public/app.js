@@ -328,8 +328,18 @@ async function refresh() {
 // ---------- Full text of a shortened cell ----------
 let bubble = null;
 
+// Total figures: hovering shows the whole figure inside its cell; clicking keeps it open ("pinned") until closed.
+function closeTotals(except) {
+  document.querySelectorAll('tfoot td.total-open').forEach((td) => {
+    if (td === except) return;
+    td.classList.remove('total-open');
+    delete td.dataset.pinned;
+  });
+}
+
 function hideFull() {
   if (bubble) { bubble.remove(); bubble = null; }
+  closeTotals(); // an opened Total figure closes too
 }
 
 // Shows the whole text in a small box just under the cell.
@@ -349,7 +359,7 @@ function showFull(td, text) {
 }
 
 // Tapping anywhere else closes the box; scrolling does too.
-document.addEventListener('click', (e) => { if (!e.target.closest('td.long')) hideFull(); });
+document.addEventListener('click', (e) => { if (!e.target.closest('td.long') && !e.target.closest('tfoot td.num')) hideFull(); });
 document.addEventListener('scroll', hideFull, true);
 
 // ---------- Table ----------
@@ -534,7 +544,6 @@ function renderTable(rows, count, totals) {
       if (c.type === 'money') td.className = 'num';
       // The ACA Ref No and the money columns are never cut: a cut number or ref could be misread.
       const neverCut = c.type === 'money' || c.column === settings.columns.acaRef;
-      if (neverCut) td.title = full; // the column is narrow, so the full text is also shown on hover
       if (full.length > MAX_CHARS && !neverCut) {
         // Show the first 13 characters and "..."; the full text appears on hover or click.
         const shownText = full.slice(0, MAX_CHARS);
@@ -547,6 +556,13 @@ function renderTable(rows, count, totals) {
         td.addEventListener('click', () => showFull(td, full));
       } else {
         appendMarked(td, full, words);
+        if (full) {
+          // Short text can still be cut by a narrow column (ACA Ref No, money, names): check when the mouse arrives.
+          const isCut = () => td.scrollWidth > td.clientWidth + 1;
+          td.addEventListener('mouseenter', () => { if (isCut()) { td.classList.add('long'); showFull(td, full); } });
+          td.addEventListener('mouseleave', hideFull);
+          td.addEventListener('click', () => { if (isCut()) showFull(td, full); });
+        }
       }
       tr.appendChild(td);
     });
@@ -583,7 +599,19 @@ function renderTable(rows, count, totals) {
       number.textContent = figure;
       wrap.append(rupeeIcon(), number);
       td.appendChild(wrap);
-      td.title = '₹ ' + figure; // full figure on hover
+      // Click the total: the whole figure opens INSIDE its own cell (click again, click elsewhere, scroll or Esc closes it).
+      td.addEventListener('mouseenter', () => { // hover: the whole figure, inside this cell
+        if (document.querySelector('tfoot td.total-open[data-pinned]') && !td.dataset.pinned) return; // another one is held open
+        closeTotals(td);
+        td.classList.add('total-open');
+      });
+      td.addEventListener('mouseleave', () => { if (!td.dataset.pinned) td.classList.remove('total-open'); });
+      td.addEventListener('click', () => { // click: keep it open (click again, click elsewhere, scroll or Esc closes it)
+        if (td.dataset.pinned) { delete td.dataset.pinned; td.classList.remove('total-open'); return; }
+        closeTotals(td);
+        td.dataset.pinned = '1';
+        td.classList.add('total-open');
+      });
     }
     foot.appendChild(td);
   });
@@ -1867,7 +1895,7 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.ms')) closeAllPanels();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeAllPanels();
+  if (e.key === 'Escape') { closeAllPanels(); hideFull(); }
 });
 
 el.reset.addEventListener('click', () => {

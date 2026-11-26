@@ -34,6 +34,7 @@ A web app that runs on your own computer. It reads the project backlog from a My
    ```
    npm install dotenv express mysql2 chart.js@4.4.7
    ```
+   This also installs React and esbuild (the tool that turns the React files into one file the browser can read).
 2. Create a file named `.env` in the project folder (copy `.env.example` and fill in your values):
    ```
    DB_HOST=localhost
@@ -47,9 +48,20 @@ A web app that runs on your own computer. It reads the project backlog from a My
    Never share or upload `.env`. Use a different password for `ENTRY_PASSWORD` than for the database.
 3. Check `config.js`. It is the only file that lists the table names, column names, table columns and status bars. When a new year table is added in MySQL, add one more line to `yearTables`.
 
+## Build the React page
+
+The page boxes (header, filters, table, Entry tab, Custom tab) are written as React components in the `src` folder. The browser cannot read those files directly, so build them into `public/react-app.js`:
+
+```
+npm run build
+```
+
+Do this once after `npm install`, and again every time you change a file in `src`. Changing `app.js` or `style.css` does not need a build.
+
 ## Run
 
 ```
+npm run build
 node server.js
 ```
 
@@ -69,9 +81,14 @@ On start, the server checks the database and every year table. If a column name 
 ## Project files
 
 ```
+build.js         turns src/ (React) into public/react-app.js
+src/
+  main.jsx       starts React and puts the page into <div id="root">
+  App.jsx        the whole page, built from the components below
+  components/    Header, Filters, ProjectsMain, EntryTab, CustomTab (.jsx)
 .env             your passwords (never uploaded)
 .gitignore       lists what git must not upload (.env, node_modules)
-package.json     the packages the app needs (dotenv, express, mysql2, chart.js)
+package.json     the packages the app needs (dotenv, express, mysql2, chart.js, react, react-dom, esbuild)
 node_modules/    the installed packages (made by npm install, never uploaded)
 config.js        table and column names, widths, status bars
 server.js        web server, Entry password and lock, Excel routes, /api/report,
@@ -80,8 +97,10 @@ queries.js       all database queries (view, filter, add, edit, delete)
 ask.js           turns a typed Custom-tab request into columns + filters
 excel.js         builds the .xlsx download files
 public/
-  index.html     the page
+  index.html     the empty page shell: loads react-app.js, then app.js
+  react-app.js   made by npm run build (do not edit by hand)
   style.css      colours and layout
+  enhance.css    look upgrades (colours, shadows, hover effects), loaded after style.css; remove its <link> line in index.html to undo
   font.css       the font
   app.js         everything the page does, including the charts
   logo.png       company logo
@@ -116,6 +135,7 @@ The Custom tab works fully offline. It uses no AI and no internet. If it finds n
 | "Could not use the database" at start | Check MySQL is running and the `.env` values are right |
 | "Table ... does not have column(s)" | Fix the names in `config.js` so they match MySQL |
 | Charts look plain or old | Chart.js is not loading. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run `npm install chart.js@4.4.7`, restart `node server.js`, then press Ctrl+F5 |
+| The page is blank, or the filters and table are missing | `public\react-app.js` is missing or old. Run `npm run build`, then Ctrl+F5 |
 | Page shows old buttons or missing filters | Press Ctrl+F5, and check the newest `index.html`, `app.js` and `style.css` are in `public` |
 | "The server gave an unexpected answer" | An old `server.js` is running. Stop it and start `node server.js` again |
 | Download says the feature is missing | `server.js` or `excel.js` is old or missing |
