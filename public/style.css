@@ -593,3 +593,32 @@ tfoot td.num { cursor: pointer; }
 .delete-confirm .delete-warn { margin: 0; font-weight: 700; color: var(--red); font-size: 13px; }
 .delete-confirm .entry-actions { margin-top: 10px; }
 .btn-delete-yes { background: var(--red) !important; color: #fff !important; border: 2px solid var(--red) !important; font-weight: 700; }
+/* ---------- Custom tab: the report's Download button looks like the other two Download buttons ---------- */
+.chat-actions .btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 28px; padding: 0 12px; gap: 6px; font-size: 12px; white-space: nowrap; flex: none;
+}
+
+/* ---------- Save window (opens after Download: rename the file, browse to the folder) ---------- */
+.save-overlay {
+  position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(15, 23, 42, 0.55);
+}
+.save-card {
+  width: min(460px, 100%); background: var(--white); color: var(--text); border: 1px solid var(--line);
+  border-radius: 12px; padding: 16px 18px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35);
+}
+.save-card h3 { margin: 0 0 8px; font-size: 16px; border-bottom: 2px solid var(--sand); padding-bottom: 6px; }
+.save-hint { margin: 0 0 12px; font-size: 13px; color: #475569; }
+.save-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; }
+.save-name-row { display: flex; align-items: center; gap: 6px; }
+.save-name-row input {
+  flex: 1 1 auto; min-width: 0; height: 34px; padding: 4px 10px; font: inherit; font-size: 14px; font-weight: 400;
+  color: var(--text); background: var(--white); border: 1px solid var(--line); border-radius: 6px;
+}
+.save-name-row input:focus { outline: 2px solid var(--head); outline-offset: 0; }
+.save-ext { font-size: 14px; font-weight: 600; color: #475569; }
+.save-msg { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #166534; }
+.save-msg:empty { display: none; }
+.save-msg.bad { color: var(--red); }
+.save-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }

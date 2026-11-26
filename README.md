@@ -9,7 +9,7 @@ A web app that runs on your own computer. It reads the project backlog from a My
   - **PO Expiry:** the number of POs expiring in each month of the chosen year.
   - **Procurement Status:** bars that follow the filters, with the count at the end of each bar. Point at a bar to see its count and percentage. **Click a bar to filter the table by that status** (click it again to remove the filter). Clicking a table row outlines that project's status bar.
   - **Pie chart:** sample data for now. Point at a slice, or at a line in the legend, to see its value and percentage.
-- **Excel download:** the whole filtered table, or one selected project.
+- **Excel download:** the whole filtered table, or one selected project, or a Custom report. After you click Download, a Save window opens: type a new file name and click **Browse and save...** to choose the folder (Chrome and Edge). In other browsers the file goes to the Downloads folder with the name you typed. The page can only show the file name, never the full folder path; that is a browser safety rule.
 - **Entry tab** (password protected): add, update and delete projects.
 - **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, and a Download button (Excel). For example:
   - `customer, value and billed of tata`
