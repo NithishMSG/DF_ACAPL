@@ -622,3 +622,169 @@ tfoot td.num { cursor: pointer; }
 .save-msg:empty { display: none; }
 .save-msg.bad { color: var(--red); }
 .save-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* ---------- Custom tab: send icon (paper plane) on the Send button ---------- */
+#custom-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+#custom-send::before {
+  content: ''; order: 1; flex: none; width: 16px; height: 16px; background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.01 21 23 12 2.01 3 2 10l15 2-15 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.01 21 23 12 2.01 3 2 10l15 2-15 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 0.18s ease;
+}
+#custom-send:hover:not(:disabled)::before { transform: translateX(2px); }
+
+/* ---------- Custom tab: chat history column on the LEFT (like Claude) ---------- */
+.custom { flex-direction: row; gap: 12px; }
+.chat-side {
+  flex: none; width: 250px; min-height: 0; display: flex; flex-direction: column; padding: 10px 8px;
+  background: rgba(255, 255, 255, 0.92); border: 1px solid var(--line); border-radius: 8px;
+}
+.chat-side-new {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--dark); background: var(--light); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.chat-side-new:hover { background: #e2e8f0; }
+.chat-side-new svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.chat-side-label { margin: 14px 8px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #64748b; }
+.chat-side-list { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.chat-side-empty { margin: 4px 8px; font-size: 12px; color: #64748b; }
+.chat-side-row { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.chat-side-row:hover, .chat-side-row:focus-within { background: #e8f0fe; }
+.chat-side-item {
+  flex: 1 1 auto; min-width: 0; padding: 7px 28px 7px 8px; font: inherit; font-size: 13px; text-align: left; color: var(--text);
+  background: none; border: 0; border-radius: 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chat-side-del {
+  position: absolute; right: 4px; width: 22px; height: 22px; padding: 0; font-size: 16px; line-height: 20px; color: #64748b;
+  background: none; border: 0; border-radius: 6px; cursor: pointer; opacity: 0;
+}
+.chat-side-row:hover .chat-side-del, .chat-side-del:focus-visible { opacity: 1; }
+.chat-side-del:hover { color: var(--red); background: #fee2e2; }
+.chat-side-clear { flex: none; margin-top: 8px; padding: 6px; font: inherit; font-size: 12px; color: #64748b; background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.chat-side-clear:hover { color: var(--red); }
+.custom-card { flex: 1 1 0; min-width: 0; }
+@media (max-width: 800px) {
+  .custom { flex-direction: column; height: auto; }
+  .chat-side { width: auto; max-height: 160px; }
+  .custom-card { min-height: 60vh; }
+}
+
+/* ---------- Icons in front of the PO Expiry and Procurement Status panel headings ---------- */
+.panels .panel > h3.month-head::before,
+.panels .panel:nth-child(2) > h3::before {
+  content: ''; flex: none; width: 18px; height: 18px; background-color: var(--orange, #ea580c);
+}
+.panels .panel:nth-child(2) > h3 { display: flex; align-items: center; gap: 8px; }
+.panels .panel > h3.month-head::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3Cpath d='M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3Cpath d='M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.panels .panel:nth-child(2) > h3::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20.5h16'/%3E%3Crect x='5.5' y='11' width='3.5' height='6.5' rx='.8'/%3E%3Crect x='10.3' y='5' width='3.5' height='12.5' rx='.8'/%3E%3Crect x='15.1' y='8.5' width='3.5' height='9' rx='.8'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20.5h16'/%3E%3Crect x='5.5' y='11' width='3.5' height='6.5' rx='.8'/%3E%3Crect x='10.3' y='5' width='3.5' height='12.5' rx='.8'/%3E%3Crect x='15.1' y='8.5' width='3.5' height='9' rx='.8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ---------- Icons inside the table search box (magnifier) and the Custom tab chat box (speech bubble) ---------- */
+.table-search {
+  padding-left: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 10px center; background-size: 16px 16px;
+}
+.chat-form input {
+  padding-left: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 11px center; background-size: 17px 17px;
+}
+
+/* ================= Graphic upgrades: PO Expiry months, charts and the Project Details box ================= */
+
+/* ---------- PO Expiry months: a little fill bar at the bottom of each cell + a dot on the current month ---------- */
+.month-cell::before, .month-cell::after {
+  content: ''; position: absolute; left: 8px; bottom: 6px; height: 4px; border-radius: 999px;
+}
+.month-cell::before { right: 8px; background: #e2e8f0; }
+.month-cell::after { width: calc((100% - 16px) * var(--fill, 0)); }
+.month-cell.has::after { background: linear-gradient(90deg, #fbbf24, #ea580c); }
+.month-cell.past::after { background: linear-gradient(90deg, #f87171, #dc2626); }
+.month-cell.current { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35); }
+.month-cell.current .month-name::after {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 4px; vertical-align: middle; border-radius: 50%; background: #2563eb;
+}
+.month-count { margin-bottom: 6px; }
+
+/* ---------- Project Details box ---------- */
+.details { border-top-width: 3px; border-top-color: #ea580c; }
+.details-head h2 { display: flex; align-items: center; gap: 8px; }
+.details-head h2::before {
+  content: ''; flex: none; width: 18px; height: 18px; background-color: #fdba74;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M9 13h6M9 17h6'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M9 13h6M9 17h6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.details-summary { margin: 2px 0 8px; padding: 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px 3px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: var(--c, #64748b); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.status-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #fff; opacity: 0.9; }
+.bill-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: #cbd5e1; }
+.bill-head strong { font-size: 13px; letter-spacing: 0; text-transform: none; color: #fff; }
+.bill-track { display: flex; height: 8px; margin-top: 5px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.16); }
+.bill-billed { background: linear-gradient(90deg, #4ade80, #16a34a); }
+.bill-unbilled { background: linear-gradient(90deg, #fcd34d, #f59e0b); }
+i.bill-billed, i.bill-unbilled { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.bill-key { display: flex; gap: 14px; margin-top: 6px; font-size: 11px; color: #cbd5e1; }
+.bill-key span { display: inline-flex; align-items: center; gap: 5px; }
+.details .field.field-money .value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fde68a; }
+.details .field.field-money .value::before { content: '\20B9\00a0'; font-weight: 500; opacity: 0.8; }
+.details .field { padding: 8px 2px; }
+
+/* ================= The two headers: company bar and the "Project Details" banner ================= */
+/* (written with .sticky-top in front so they win over enhance.css; no heights or paddings that decide the layout were changed) */
+
+/* ---------- 1) Company bar ---------- */
+.sticky-top .top {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(420px 120px at 6% 0%, rgba(234, 88, 12, 0.35), transparent 70%),
+    radial-gradient(520px 140px at 96% 100%, rgba(59, 130, 246, 0.28), transparent 70%),
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 14px),
+    linear-gradient(100deg, #0b1220 0%, #172033 50%, #26354d 100%);
+  border-bottom: 3px solid #ea580c;
+  border-image: linear-gradient(90deg, #c2410c, #fb923c 30%, #fbbf24 50%, #fb923c 70%, #c2410c) 1;
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.35);
+}
+.sticky-top .logo { box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.7), 0 3px 10px rgba(0, 0, 0, 0.4); }
+.sticky-top .company {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 19px; color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.sticky-top .company::before, .sticky-top .company::after {
+  content: ''; flex: none; width: 42px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #fb923c);
+}
+.sticky-top .company::after { background: linear-gradient(90deg, #fb923c, transparent); }
+.sticky-top .top-right {
+  justify-self: end; padding: 1px 14px; line-height: 1.25; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.sticky-top #clock-date, .sticky-top #clock-time { display: flex; align-items: center; justify-content: flex-end; gap: 7px; white-space: nowrap; }
+.sticky-top #clock-date::before, .sticky-top #clock-time::before {
+  content: ''; flex: none; width: 14px; height: 14px; background-color: #fdba74;
+}
+.sticky-top #clock-date::before { -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat; }
+.sticky-top #clock-time::before { width: 16px; height: 16px; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E") center / contain no-repeat; }
+.sticky-top #clock-time { text-shadow: 0 0 12px rgba(251, 146, 60, 0.45); }
+
+/* ---------- 2) "Project Details" banner ---------- */
+.sticky-top .page-title {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 10px;
+  color: #9a3412; font-weight: 800; letter-spacing: 0.08em;
+  background:
+    repeating-linear-gradient(115deg, rgba(234, 88, 12, 0.05) 0 2px, transparent 2px 12px),
+    linear-gradient(90deg, #ffedd5 0%, #fff7ed 25%, #fff7ed 75%, #ffedd5 100%);
+  border-bottom: 2px solid #fdba74;
+  border-image: linear-gradient(90deg, transparent, #fb923c 18%, #ea580c 50%, #fb923c 82%, transparent) 1;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.sticky-top .page-title::before {
+  content: ''; flex: none; width: 22px; height: 22px; background-color: #ea580c; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='7' height='7' rx='1.5'/%3E%3Crect x='13.5' y='3.5' width='7' height='7' rx='1.5'/%3E%3Crect x='3.5' y='13.5' width='7' height='7' rx='1.5'/%3E%3Crect x='13.5' y='13.5' width='7' height='7' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='7' height='7' rx='1.5'/%3E%3Crect x='13.5' y='3.5' width='7' height='7' rx='1.5'/%3E%3Crect x='3.5' y='13.5' width='7' height='7' rx='1.5'/%3E%3Crect x='13.5' y='13.5' width='7' height='7' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (max-width: 800px) {
+  .sticky-top .top-right { justify-self: center; }
+  .sticky-top .company::before, .sticky-top .company::after { display: none; }
+}

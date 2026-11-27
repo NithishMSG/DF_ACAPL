@@ -1,0 +1,83 @@
+/* =====================================================================
+   headers.css : the two headers (company bar + "Project Details" banner)
+   - Loaded LAST in index.html, so it wins over style.css and enhance.css.
+   - Only colours, fonts and decoration. Logo size, header height and the
+     page layout are NOT changed.
+   - Fonts: Playfair Display (company name and banner title) and Inter
+     (date and time). They load from Google Fonts (needs internet);
+     without internet the page uses Georgia and Segoe UI, which also look fine.
+   - To go back to the old look: delete the <link ... headers.css> line
+     in public\index.html.
+   ===================================================================== */
+
+:root {
+  --gold: #c9a24d;        /* soft brass gold used for the thin lines */
+  --gold-deep: #a47a2c;
+  --ink: #0b1426;         /* deep navy */
+  --serif: "Playfair Display", Georgia, "Times New Roman", serif;
+  --sans: "Inter", "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/* ---------- 1) Company bar ---------- */
+.sticky-top .top {
+  background: linear-gradient(100deg, #0a1122 0%, #111c36 55%, #1b2a4a 100%);
+  border-bottom: 3px solid var(--gold);
+  border-image: linear-gradient(90deg, #0a1122 0%, var(--gold-deep) 18%, #e2c37b 50%, var(--gold-deep) 82%, #0a1122 100%) 1;
+  box-shadow: 0 4px 16px rgba(10, 17, 34, 0.30);
+}
+.sticky-top .logo {
+  box-shadow: 0 0 0 1px rgba(201, 162, 77, 0.65), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Company name */
+.sticky-top .company {
+  white-space: nowrap;
+  font-family: var(--serif) !important;
+  font-size: 18px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #f8fafc; text-shadow: none;
+}
+/* no side lines beside the company name */
+.sticky-top .company::before,
+.sticky-top .company::after { display: none; }
+
+/* Date and time: no box, just a thin gold divider on the left */
+.sticky-top .top-right {
+  padding: 1px 0 1px 16px; border-radius: 0; border: 0;
+  border-left: 1px solid rgba(201, 162, 77, 0.55);
+  background: transparent; box-shadow: none; backdrop-filter: none;
+  font-family: var(--sans) !important;
+}
+.sticky-top #clock-date,
+.sticky-top #clock-time { font-family: var(--sans) !important; }
+.sticky-top #clock-date {
+  font-size: 12px; font-weight: 500; letter-spacing: 0.06em; color: #b6c1d4;
+}
+.sticky-top #clock-time {
+  font-size: 16px; font-weight: 600; letter-spacing: 0.05em; color: #ffffff;
+  font-variant-numeric: tabular-nums; text-shadow: none;
+}
+.sticky-top #clock-date::before,
+.sticky-top #clock-time::before { background-color: var(--gold); }
+
+/* ---------- 2) "Project Details" banner ---------- */
+.sticky-top .page-title {
+  line-height: 26px;
+  font-family: var(--serif) !important;
+  font-size: 19px; font-weight: 600; letter-spacing: 0.10em;
+  color: #1b2a4a; text-shadow: none;
+  background: linear-gradient(180deg, #fdfbf7 0%, #f5f0e6 100%);
+  border-bottom: 2px solid var(--gold);
+  border-image: linear-gradient(90deg, transparent 0%, var(--gold) 20%, var(--gold) 80%, transparent 100%) 1;
+}
+/* no icon or side lines beside the title */
+.sticky-top .page-title::before,
+.sticky-top .page-title::after { display: none; }
+
+/* ---------- Smaller windows ---------- */
+@media (max-width: 1100px) {
+  .sticky-top .company { font-size: 15px; letter-spacing: 0.10em; }
+}
+@media (max-width: 800px) {
+  .sticky-top .top-right { border-left: 0; padding-left: 0; }
+  .sticky-top .company { white-space: normal; }
+}
