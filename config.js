@@ -18,7 +18,7 @@ module.exports = {
   // except "year", which the app creates itself from the yearTables list above.
   columns: {
     year: 'year',
-    incharge: 'project_responsibility',   // the Project Incharge
+    incharge: 'project_responsibility',   // the Incharge
     customer: 'customer_name',            // the Customer
     expiry: 'po_expiry_date',             // the PO expiry date
     acaRef: 'aca_ref_no',                 // e.g. ACAPL/01/25-26
@@ -30,9 +30,9 @@ module.exports = {
   listColumns: [
     { column: 'aca_ref_no',             label: 'ACA Ref No',       width: 120 },
     { column: 'year',                   label: 'Year',             width: 72 },
-    { column: 'project_responsibility', label: 'Project Incharge', width: 128 },
+    { column: 'project_responsibility', label: 'Incharge',         width: 128 },
     { column: 'customer_name',          label: 'Customer',         width: 102 },
-    { column: 'project_details',        label: 'Project Details',  width: 118 },
+    { column: 'project_details',        label: 'PO Details',       width: 118 },
     { column: 'value_inr',              label: 'Value (INR)',      width: 120, type: 'money' },
     // These two are real MySQL columns (they must exist in EVERY year table).
     { column: 'billed_value_inr',       label: 'Billed Val',     width: 118, type: 'money' },

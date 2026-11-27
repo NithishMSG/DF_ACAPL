@@ -26,11 +26,11 @@ const el = {
 
 // The three filters. "allText" is shown when nothing (or everything) is ticked.
 const FILTERS = [
-  { key: 'acaRef', allText: 'All ACA refs' },
-  { key: 'year', allText: 'All years' },
-  { key: 'incharge', allText: 'All incharges' },
-  { key: 'customer', allText: 'All customers' },
-  { key: 'procStatus', allText: 'All statuses' },
+  { key: 'acaRef', allText: 'All ACA Refs' },
+  { key: 'year', allText: 'All Years' },
+  { key: 'incharge', allText: 'All Incharges' },
+  { key: 'customer', allText: 'All Customers' },
+  { key: 'procStatus', allText: 'All Statuses' },
 ];
 const MAX_CHARS = 13; // table cells show at most this many characters
 
@@ -92,8 +92,35 @@ function formatValue(value, type) {
   return date ? `${date[3]}-${date[2]}-${date[1]}` : text;
 }
 
+// ---------- Text case: one style everywhere ----------
+// Names, statuses and field labels are shown in Title Case ("Tata Steel Limited", "Order Cancelled").
+// Only the way text is SHOWN changes; the database and the Excel files keep the original text.
+// Words listed in ACRONYMS stay in capitals; words in SMALL_WORDS stay small inside a name.
+// If a short form shows as "Bhel" instead of "BHEL", add it to ACRONYMS (capital letters).
+const ACRONYMS = ['ACA', 'ACAPL', 'PO', 'INR', 'ID', 'JSW', 'BHEL', 'NTPC', 'SAIL', 'L&T', 'M&M', 'MYSE', 'HVAC', 'PLC', 'SCADA', 'IT', 'UK', 'USA'];
+const SMALL_WORDS = ['and', 'of', 'the', 'in', 'for', 'to', 'at', 'on', 'by', 'or'];
+function titleCase(text) {
+  const s = String(text === null || text === undefined ? '' : text);
+  let first = true;
+  return s.toLowerCase().replace(/[a-z][a-z&']*/g, (word) => {
+    const isFirst = first;
+    first = false;
+    const up = word.toUpperCase();
+    if (ACRONYMS.includes(up)) return up;
+    if (!isFirst && SMALL_WORDS.includes(word)) return word;
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  });
+}
+// Only the name and status columns are changed; ACA Ref No, dates, money and PO Details stay as typed.
+function niceText(column, text) {
+  const names = [settings.columns.incharge, settings.columns.customer, settings.statusColumn];
+  return names.includes(column) ? titleCase(text) : text;
+}
 function prettyLabel(columnName) {
-  return columnName.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  // a column listed in config.js is shown with its label there ("Incharge", "PO Details")
+  const listed = (settings.listColumns || []).find((c) => c.column === columnName);
+  if (listed) return listed.label;
+  return titleCase(columnName.replace(/_/g, ' ').replace(/\s+/g, ' ').trim());
 }
 
 // What we send to the server. Ticking EVERY option is the same as ticking
@@ -225,6 +252,12 @@ function visibleOptions(filter) {
   return options[filter.key].filter((v) => formatValue(v).toLowerCase().includes(term));
 }
 
+// The text of one option: names and statuses in Title Case, everything else as it is.
+function filterText(key, value) {
+  const text = formatValue(value);
+  return ['incharge', 'customer', 'procStatus'].includes(key) ? titleCase(text) : text;
+}
+
 // Redraws one dropdown: its button text, "Select all" box and option list.
 function renderDropdown(filter) {
   const box = boxes[filter.key];
@@ -243,7 +276,7 @@ function renderDropdown(filter) {
     tick.value = value;
     tick.checked = chosen.has(value);
     const name = document.createElement('span');
-    name.textContent = formatValue(value);
+    name.textContent = filterText(filter.key, value);
     row.append(tick, name);
     fragment.appendChild(row);
   });
@@ -267,7 +300,7 @@ function renderDropdown(filter) {
   const count = state[filter.key].length;
   const total = options[filter.key].length;
   if (count === 0 || count === total) box.text.textContent = filter.allText;
-  else if (count === 1) box.text.textContent = formatValue(state[filter.key][0]);
+  else if (count === 1) box.text.textContent = filterText(filter.key, state[filter.key][0]);
   else box.text.textContent = `${count} selected`;
 }
 
@@ -540,7 +573,7 @@ function renderTable(rows, count, totals) {
     if (row === selectedRow) tr.classList.add('selected'); // keeps the clicked project marked after sorting
     settings.listColumns.forEach((c) => {
       const td = document.createElement('td');
-      const full = formatValue(row[c.column], c.type);
+      const full = niceText(c.column, formatValue(row[c.column], c.type));
       if (c.type === 'money') td.className = 'num';
       // The ACA Ref No and the money columns are never cut: a cut number or ref could be misread.
       const neverCut = c.type === 'money' || c.column === settings.columns.acaRef;
@@ -697,8 +730,8 @@ function renderStatusBars(counts, selStatus, fresh) {
       row.className = 'bar-row';
       const label = document.createElement('span');
       label.className = 'bar-label';
-      label.textContent = c.status;
-      label.title = c.status;
+      label.textContent = titleCase(c.status);
+      label.title = titleCase(c.status);
       const track = document.createElement('div');
       track.className = 'bar-track';
       const bar = document.createElement('div');
@@ -817,7 +850,7 @@ const barValueLabels = {
 // (click the same bar again to remove the filter). The clicked table row's status gets a dark outline.
 function renderStatusChart(counts, selStatus, fresh) {
   setupChartJs();
-  const labels = counts.map((c) => c.status);
+  const labels = counts.map((c) => titleCase(c.status)); // Title Case on the axis and in the tooltip
   const values = counts.map((c) => c.n);
   statusTotal = values.reduce((a, b) => a + b, 0);
   const picked = labels.map((l) => Boolean(selStatus && l.toLowerCase() === selStatus.toLowerCase()));
@@ -958,7 +991,7 @@ function renderPieChart(items, animate) {
         tooltip: {
           ...TOOLTIP,
           callbacks: {
-            label: (item) => ' ' + item.label + ': ' + item.parsed + ' (' + Math.round((item.parsed / total) * 100) + '%)',
+            label: (item) => ' ' + titleCase(item.label) + ': ' + item.parsed + ' (' + Math.round((item.parsed / total) * 100) + '%)',
           },
         },
       },
@@ -972,7 +1005,7 @@ function renderPieChart(items, animate) {
     swatch.className = 'pie-swatch';
     swatch.style.background = PIE_COLORS[i % PIE_COLORS.length];
     const name = document.createElement('span');
-    name.textContent = item.label;
+    name.textContent = titleCase(item.label);
     const pct = document.createElement('span');
     pct.className = 'pie-pct';
     pct.textContent = Math.round((item.value / total) * 100) + '%';
@@ -1003,14 +1036,14 @@ function renderPanels(data, selected) {
   const statusKey = settings.statusColumn;
   const selStatus = selected ? tidyStatus(selected[statusKey]) : null;
   el.chartFor.textContent = selected
-    ? 'Selected project ' + selected[settings.columns.acaRef] + ' \u2014 procurement status: ' + selStatus + ' (outlined)'
+    ? 'Selected project ' + selected[settings.columns.acaRef] + ' \u2014 procurement status: ' + titleCase(selStatus) + ' (outlined)'
     : describeScope(data);
   // Bar chart: one bar per status, "Not set" for projects with no status.
   // The bars are fixed (listed in config.js): every one is always shown, with 0 if
   // no project has that status. Statuses not in the list (e.g. MySE) are left out.
   const found = new Map();
   (data.statusCounts || []).forEach((c) => found.set(String(c.status).toLowerCase(), c.n));
-  const names = settings.statusBars || ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'];
+  const names = settings.statusBars || ['Not Set', 'Completed', 'Order Cancelled', 'In Progress'];
   const counts = names.map((name) => ({ status: name, n: found.get(name.toLowerCase()) || 0 }));
   counts.sort((a, b) => b.n - a.n); // highest count at the top, then the next highest, and so on (ties keep the config.js order)
 
@@ -1136,7 +1169,7 @@ function renderPie(items, animate) {
     swatch.className = 'pie-swatch';
     swatch.style.background = color;
     const name = document.createElement('span');
-    name.textContent = item.label;
+    name.textContent = titleCase(item.label);
     const pct = document.createElement('span');
     pct.className = 'pie-pct';
     pct.textContent = Math.round((item.value / total) * 100) + '%';
@@ -1184,7 +1217,7 @@ function buildDetailsSummary(record) {
     const pill = document.createElement('span');
     pill.className = 'status-pill';
     pill.style.setProperty('--c', statusColor(statusText));
-    pill.textContent = statusText;
+    pill.textContent = titleCase(statusText);
     box.appendChild(pill);
   }
   const valueKey = keyOf((k) => k === String(settings.totalColumn).toLowerCase());
@@ -1197,9 +1230,9 @@ function buildDetailsSummary(record) {
     const head = document.createElement('div');
     head.className = 'bill-head';
     const name = document.createElement('span');
-    name.textContent = 'Billing progress';
+    name.textContent = 'Billing Progress';
     const pct = document.createElement('strong');
-    pct.textContent = Math.round((billed / value) * 100) + '% billed';
+    pct.textContent = Math.round((billed / value) * 100) + '% Billed';
     head.append(name, pct);
     const track = document.createElement('div');
     track.className = 'bill-track';
@@ -1238,7 +1271,7 @@ async function showDetails(row, tr) {
     acaRef: row[acaRef] ?? '',
   }).toString();
 
-  el.detailsTitle.textContent = row[acaRef] || 'Project details';
+  el.detailsTitle.textContent = row[acaRef] || 'PO Details';
   el.detailsBody.textContent = 'Loading...';
   el.details.classList.remove('hidden');
 
@@ -1256,7 +1289,7 @@ async function showDetails(row, tr) {
       Object.entries(record).forEach(([name, value]) => {
         if (hidden.includes(name.toLowerCase())) return; // internal fields (config.js hideFields)
         const isMoney = moneyNames.includes(name.toLowerCase());
-        const text = formatValue(value, isMoney ? 'money' : undefined);
+        const text = niceText(name, formatValue(value, isMoney ? 'money' : undefined));
         if (text === '') return; // hide empty fields
         const field = document.createElement('div');
         field.className = 'field' + (isMoney ? ' field-money' : '');
@@ -1676,7 +1709,7 @@ async function entryBuildFields() {
   entryFillSuggestions();
 }
 
-// The names offered while typing in the Project Incharge / Customer boxes.
+// The names offered while typing in the Incharge / Customer boxes.
 entry.lists = {};
 function entryFillSuggestions() {
   ['incharge', 'customer'].forEach((key) => {
@@ -1863,7 +1896,7 @@ function entryAskDelete() {
     ['ACA Ref No', ref],
     ['Year', entryUI.year.value],
     ['Customer', valueOf(settings.columns.customer)],
-    ['Project Incharge', valueOf(settings.columns.incharge)],
+    ['Incharge', valueOf(settings.columns.incharge)],
     ['Value (INR)', valueOf(settings.totalColumn)],
   ].filter(([, v]) => v);
 

@@ -215,7 +215,7 @@ function projectWorkbook(records) {
     });
   });
   const valueWidth = widthFor(rows.slice(1).map((r) => (typeof r[1].v === 'number' ? '123456789.00' : r[1].v)), 20, 70);
-  return workbook('Project details', rows, [widthFor(rows.map((r) => r[0].v), 18, 35), valueWidth], { freezeHeader: true });
+  return workbook('PO Details', rows, [widthFor(rows.map((r) => r[0].v), 18, 35), valueWidth], { freezeHeader: true });
 }
 
 // ---------- 3) The Custom tab report: only the chosen columns ----------

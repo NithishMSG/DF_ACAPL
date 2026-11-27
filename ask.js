@@ -11,7 +11,7 @@ function userError(message) {
 }
 
 
-const LABELS = { acaRef: 'ACA Ref No', year: 'Year', incharge: 'Project Incharge', customer: 'Customer', procStatus: 'Procurement Status' };
+const LABELS = { acaRef: 'ACA Ref No', year: 'Year', incharge: 'Incharge', customer: 'Customer', procStatus: 'Procurement Status' };
 const NOTHING_FOUND = 'I could not find any filter in that question. Try a name exactly as it appears (like GAJENDRA), a status (like completed), a month (like March 2027), or "expiring next month".';
 
 const pad = (n) => String(n).padStart(2, '0');
