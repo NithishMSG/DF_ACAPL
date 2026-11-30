@@ -1,29 +1,52 @@
 # Data Filtering: Adarsha Control and Automation Limited
 
-A web app that runs on your own computer. It reads the project backlog from a MySQL database and shows it in a table with filters, charts, Excel downloads, a Custom report tab, and an Entry tab for adding, editing and deleting projects.
+A web app that runs on your own computer. It reads the project list from a MySQL database and shows it in a table with filters, a Charts tab, Excel downloads, a Custom report tab, and an Entry tab.
+
+The data now comes from ONE table that holds all the years. The app does not read that table directly: it reads read-only **views** made by `create_views.sql` (see "New database" below). The column names on the page are the column names of that table (Job-Code No., Project Manager, Customer Name, Order Amt., ...).
 
 ## What it does
 
-- **Projects table** with filters for ACA Ref No, Year, Incharge, Customer, Procurement Status, Amount (Value / Billed / Unbilled) and PO Expiry Date. Click a row to see its details. The **search box** at the right end of the bar above the table (after the Projects, Value, Billed and Unbilled figures) keeps only the rows that contain what you type; several words must all match, matches are highlighted, and the Total follows the rows shown. Click a column title to sort. The Total row at the bottom of the table adds up all matching projects, and holds the **Download** button (whole filtered table, Excel).
-- **Charts tab** (right after the Projects tab; it shows the same filters on the left and the three charts follow them; the search box is only for the table; the bar chart and pie chart are drawn with [Chart.js](https://www.chartjs.org)):
-  - **PO Expiry:** the number of POs expiring in each month of the chosen year.
-  - **Procurement Status:** bars that follow the filters, with the count at the end of each bar. Point at a bar to see its count and percentage. **Click a bar to filter the table by that status** (click it again to remove the filter). Clicking a table row outlines that project's status bar.
-  - **Pie chart:** sample data for now. Point at a slice, or at a line in the legend, to see its value and percentage.
-- **Excel download:** the whole filtered table, or one selected project, or a Custom report. After you click Download, a Save window opens: type a new file name and click **Browse and save...** to choose the folder (Chrome and Edge). In other browsers the file goes to the Downloads folder with the name you typed. The page can only show the file name, never the full folder path; that is a browser safety rule.
-- **Summary cards and filter chips:** totals above the table, and one chip for each active filter (click it to remove).
-- **Entry tab** (password protected): add, update and delete projects.
-- **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, and a Download button (Excel). For example:
-  - `customer, value and billed of tata`
-  - `incharge and unbilled value expiring next month`
-  - `show customer, po expiry date for FY 2025-26 with value above 50 lakhs`
+- **Projects tab**
+  - **Table** with 8 columns: Job-Code No., Project Manager, Customer Name, Job-Code Desc, Segment, Order Amt., Billed Amt., Un-Billed Amt. Click a column title to sort (A to Z, Z to A, off). The Total row at the bottom adds up all matching projects.
+  - **Filters** on the left: Job-Code No., Year, Project Manager, Customer Name, Procurement Status (each a tick-box list with Search, Select all, Clear and Done), Amount (Order / Billed / Un-Billed, from and to) and Due Date (from and to). The Year is worked out from the end of the Job-Code No. (`ACAPL/78/14-15` is 2014-15).
+  - **Summary bar** above the table: number of projects and the totals of Order, Billed and Un-Billed, with the Billed and Un-Billed share. One **chip** for each active filter (click it to remove it).
+  - **Search box** under the summary bar: keeps only the rows that contain what you type. Several words must all match, matches are highlighted, and the Total and the summary follow the rows shown. It searches the table columns only.
+  - **Full details:** click a row to see 17 fields (Job-Code No., Job-Code Desc, Customer Name, End User, Segment, Division, Job-Code Type, Order No., Order Date, Order Amt., Billed Amt., Un-Billed Amt., Expired Amt., Due Date, Project Manager, Sales Exec., Planning Remarks) and a Billing Progress bar. Empty fields are left out. The **Edit** button opens the project in the Entry tab.
+  - **Download** button at the bottom right under the table (see Excel downloads).
+- **Billed and Un-Billed fill each other.** When one of the two is empty and the Order Amt. and the other one are there: Un-Billed = Order - Billed, and Billed = Order - Un-Billed (never below 0). An amount that is stored is never changed, and when both are empty they stay empty. This is used everywhere (table, totals, summary, amount filter, details, Excel, Custom tab). Your data in MySQL is not changed. To switch it off add `fillAmounts: false` to `config.js`.
+- **Charts tab** (right after the Projects tab): it shows the same filters on the left, and the three charts follow them. They are drawn with [Chart.js](https://www.chartjs.org).
+  - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted).
+  - **Projects by Segment:** one bar for every Segment, biggest first. The box scrolls when there are many. Point at a bar for its count and percentage.
+  - **Procurement Status:** a pie chart. Point at a slice or a legend line for the count and percentage. **Click a slice (or its legend line) to filter by that status**; click it again to remove the filter.
+  - A project you selected on the Projects tab is outlined (its Segment bar) and pulled out (its status slice).
+- **Excel downloads** (a Save window opens first: type a new file name and click **Browse and save...** to choose the folder in Chrome or Edge; other browsers save to the Downloads folder):
+  - the whole filtered table (the Download button under the table),
+  - one project (the Download button in the details box),
+  - a Custom report (the Download button under the report).
+
+  The table file and the project file contain the 17 fields listed above, in that order. The table file has a Total row.
+- **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, a Download button (Excel), and a history of your questions on the left. Examples:
+  - `customer name, order amt. and billed amt. of tata`
+  - `project manager and un-billed amt. due next month`
+  - `show customer name, due date for FY 2025-26 with order amt. above 50 lakhs`
   - `all columns of completed projects`
 
-  No columns named = the main table columns. The columns you can ask for are the ones in `config.js` (`listColumns` and `exportExtraColumns`). Conditions are written in plain words (names, status, year, amounts, expiry dates) and spelling mistakes are repaired.
+  No columns named = the main table columns. The columns you can ask for are the ones in `config.js` (`listColumns` and `exportExtraColumns`). Conditions are written in plain words (names, status, year, amounts, due dates) and spelling mistakes are repaired.
+- **Entry tab** (password protected): a form to add, update and delete projects, with the same Billed / Un-Billed fill while you type. **With the read-only views it cannot save anything** (see Safety).
 
 ## What you need
 
 - [Node.js](https://nodejs.org) (version 18 or newer)
-- A MySQL database named `ACAPL` with one table per year (`backlog_2021_22` ... `backlog_2026_27`)
+- MySQL with the table that holds all the years, and the views made by `create_views.sql`
+
+## New database (one table, all years)
+
+The table keeps its amounts and dates as text and has no Year column, so the app reads views instead. `create_views.sql` makes `v_all_projects` (the table with real numbers and dates, only the rows whose Job-Code No. looks like `ACAPL/78/14-15`; other rows such as office expenses are left out) and one view per financial year (`projects_2027_28` ... `projects_2010_11`). Nothing in your table is changed.
+
+1. Open `create_views.sql` in MySQL Workbench. Replace `your_database` with the database name and `your_table` with the table name (Ctrl+H, Replace All; skip this if the file already has your names). Run the whole script with the lightning-bolt icon, then read the three result grids at the end (projects per year, rows left out, the Procurement Status values).
+2. Check that MySQL now has the views: `SHOW FULL TABLES FROM your_database;` should list `projects_2027_28` and the others.
+3. Set `DB_NAME` in `.env` to that database.
+4. When a new financial year starts: add one `CREATE VIEW` line to the script (copy the last one and change the year) and run it, then add one line to `yearTables` in `config.js`.
 
 ## Set up
 
@@ -41,12 +64,18 @@ A web app that runs on your own computer. It reads the project backlog from a My
    DB_PORT=3306
    DB_USER=your_mysql_user
    DB_PASSWORD=your_mysql_password
-   DB_NAME=ACAPL
+   DB_NAME=your_database
    PORT=3000
    ENTRY_PASSWORD=a_different_strong_password
    ```
    Never share or upload `.env`. Use a different password for `ENTRY_PASSWORD` than for the database.
-3. Check `config.js`. It is the only file that lists the table names, column names, table columns and status bars. When a new year table is added in MySQL, add one more line to `yearTables`.
+3. Check `config.js`. It is the only file that lists the view names, column names, table columns, details fields and status list:
+   - `yearTables`: one line per financial year (the views).
+   - `columns`: which column is the Project Manager, Customer Name, Due Date and Job-Code No.
+   - `listColumns`: the 8 table columns and their widths (`type: 'money'` columns are totalled).
+   - `exportExtraColumns` and `fullColumns`: the 17 fields of the details box and the downloads, in order.
+   - `statusColumn` and `statusBars`: the Procurement Status column and the statuses of the pie chart. Check the real values with grid 3 of `create_views.sql` and change the list if needed.
+   - `entryFields`: the kind of box each column gets in the Entry tab.
 
 ## Run
 
@@ -63,65 +92,69 @@ taskkill /F /IM node.exe
 node server.js
 ```
 
-The page is written in **React** (the `src` folder). `public/react-app.js` is the built result, so running the app needs no build.
+The page is written in **React** (the `src` folder). `public/react-app.js` is the built result.
 
 - After changing `public/style.css` or `public/index.html`: press Ctrl+F5.
-- After changing anything in `src`: run `npm install` (first time only), then `npm run build`, then press Ctrl+F5.
+- After changing anything in `src`: run `npm install` (first time only), then `npm run build`, restart the server, then press Ctrl+F5.
+- After changing `config.js`, `queries.js`, `server.js`, `excel.js` or `ask.js`: restart the server.
 
-On start, the server checks the database and every year table. If a column name in `config.js` is wrong, it says which one and stops.
+On start, the server checks the database and every year view. If a view or a column name in `config.js` is wrong, it says which one and stops.
 
 ## Project files
 
 ```
-.env             your passwords (never uploaded)
-.gitignore       lists what git must not upload (.env, node_modules)
-package.json     the packages the app needs (and the React build tools)
-node_modules/    the installed packages (made by npm install, never uploaded)
-config.js        table and column names, widths, status bars
-server.js        web server, Entry password and lock, Excel routes, /api/report,
-                 and /vendor (serves Chart.js from node_modules)
-queries.js       all database queries (view, filter, add, edit, delete)
-ask.js           turns a typed Custom-tab request into columns + filters
-excel.js         builds the .xlsx download files
-src/             the React source code of the page
-  main.jsx       header, clock, tabs
-  projects.jsx   loading data, summary cards, filter chips
-  filters.jsx    the filter column
-  table.jsx      the projects table
-  details.jsx    the details box
-  panels.jsx     PO Expiry months and the charts (shown in the Charts tab)
-  entry.jsx      Entry tab
-  custom.jsx     Custom tab
-  util.js        shared helpers
-  download.js    Save window and "Download Complete" card
-  chartkit.js    Chart.js colours and drawing extras
+.env                your passwords (never uploaded)
+.gitignore          lists what git must not upload (.env, node_modules)
+package.json        the packages the app needs (and the React build tools)
+node_modules/       the installed packages (made by npm install, never uploaded)
+config.js           view and column names, widths, details fields, status list
+create_views.sql    MySQL script that makes the read-only views (run it in MySQL Workbench)
+server.js           web server, Entry password and lock, Excel routes, /api/report,
+                    and /vendor (serves Chart.js from node_modules)
+queries.js          all database queries (view, filter, Billed/Un-Billed fill, add, edit, delete)
+ask.js              turns a typed Custom-tab request into columns + filters
+excel.js            builds the .xlsx download files
+Project_Handoff_vNN.md   notes for the next chat with the assistant
+src/                the React source code of the page
+  main.jsx          header, clock, tabs
+  projects.jsx      loading data, summary bar, search box, filter chips
+  filters.jsx       the filter column
+  table.jsx         the projects table
+  details.jsx       the details box
+  panels.jsx        PO Expiry months, Segment bars and the status pie (Charts tab)
+  entry.jsx         Entry tab
+  custom.jsx        Custom tab
+  util.js           shared helpers
+  download.js       Save window and "Download Complete" card
+  chartkit.js       Chart.js colours and drawing extras
 public/
-  index.html     an almost empty page that loads the app
-  style.css      all the styling in one file (later sections win)
-  react-app.js   GENERATED by npm run build; never edit it
-  logo.png       company logo
+  index.html        an almost empty page that loads the app
+  style.css         all the styling in one file (later sections win)
+  react-app.js      GENERATED by npm run build; never edit it
+  logo.png          company logo
 ```
 
 ## Custom tab: what it understands
 
-- **Names:** project incharge, customer, ACA Ref No.
+- **Names:** project manager, customer name, job-code no.
 - **Year:** `2025-26`, `FY 2025`.
 - **Status:** completed, cancelled, in progress, not set. "Pending" means In progress plus Not set.
-- **Amount** (one column at a time): above, below, between, at least, up to, zero. Works with lakh, crore and k, and with the words value, billed and unbilled.
-- **Expiry dates:** next month, this month, last month, next 3 months, expired, a month name, or exact dates.
-
+- **Amount** (one column at a time): above, below, between, at least, up to, zero. Works with lakh, crore and k, and with the words order amt, billed and un-billed (or unbilled).
+- **Due dates:** next month, this month, last month, next 3 months, expired, a month name, or exact dates.
+- **Columns:** the Year and the Procurement Status can be used as conditions, but they are not columns of the report (they are not in the 17 fields).
 - **Mistakes and short forms:** spelling mistakes in names and keywords (`tata stel`, `complted`), part of a name (`gajen`), and short forms (`nxt mnth`, `wip`, `done`) are repaired and shown in a note, for example `Read "stel" as "steel"`.
 
 The Custom tab works fully offline. It uses no AI and no internet. If it finds nothing, it says so and shows examples.
 
 ## Safety
 
+- The views are **read-only on purpose**: the base view in `create_views.sql` ends with the line `LIMIT 18446744073709551615`. Never remove that line. Without it a delete in the Entry tab would delete the real row in your table (this was tested).
+- Because of that, the **Entry tab cannot add, update or delete** with the new database. The form still opens and fills Billed / Un-Billed, but saving ends with an error message ("Something went wrong on the server" or "not updatable"). Change the data in MySQL or in the source program.
 - The app only opens on this computer (`127.0.0.1`). To share it on the office network you must set `HOST=0.0.0.0` in `.env`, and first add proper logins and HTTPS. See the security notes in the project handoff.
 - The Entry tab is locked behind `ENTRY_PASSWORD`. Four wrong passwords block it for 60 seconds, and one more wrong password after that blocks it for 30 minutes.
 - All database values go through placeholders, so typed text cannot change the SQL.
 - The page only loads scripts from its own address (Chart.js is served by the app itself, not from the internet).
-- Back up the database before deleting projects. Delete cannot be undone.
-- For real use, create a read-only MySQL user for viewing and a separate user for Entry.
+- For real use, create a read-only MySQL user for the app (SELECT only) and keep `.env` private.
 
 ## Common problems
 
@@ -129,10 +162,14 @@ The Custom tab works fully offline. It uses no AI and no internet. If it finds n
 |---|---|
 | `Cannot find module 'dotenv'` (or another module) | The packages are not installed in this folder. Run `npm install` in the project folder, then `node server.js` |
 | "Could not use the database" at start | Check MySQL is running and the `.env` values are right |
-| "Table ... does not have column(s)" | Fix the names in `config.js` so they match MySQL |
+| `ER_NO_SUCH_TABLE ... projects_2027_28 doesn't exist` | The views are not in the database named in `.env`. Run `SHOW FULL TABLES FROM your_database;`. If the `projects_...` views are missing, run `create_views.sql` (with your database and table names filled in) and read any red error in the Output panel of MySQL Workbench |
+| `Unknown database 'your_database'` when running the script | The names `your_database` and `your_table` were not replaced in `create_views.sql` |
+| "Table ... does not have column(s)" | Fix the names in `config.js` so they match the views |
+| Entry says "Something went wrong on the server" when saving | The views are read-only (see Safety). Nothing was changed |
+| Totals or filters look wrong for amounts or dates | The amounts or dates in the table are written in a form the views do not understand. Send a few sample rows so the views can be extended |
 | Charts look plain or old | Chart.js is not loading. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run `npm install chart.js@4.4.7`, restart `node server.js`, then press Ctrl+F5 |
 | The page is blank, or the filters and table are missing | `public\index.html` is old or a wrong file was copied into it. Its first line must be `<!DOCTYPE html>`. Then press Ctrl+F5 |
-| Page shows old buttons or missing filters | Press Ctrl+F5, and check the newest `index.html`, `react-app.js` and `style.css` are in `public` |
+| Page shows old buttons or missing filters | Run `npm run build`, then press Ctrl+F5, and check the newest `index.html`, `react-app.js` and `style.css` are in `public` |
 | "The server gave an unexpected answer" | An old `server.js` is running. Stop it and start `node server.js` again |
 | Download says the feature is missing | `server.js` or `excel.js` is old or missing |
 | Browser shows code instead of the page | A wrong file was copied into `public\index.html`. Its first line must be `<!DOCTYPE html>` |
