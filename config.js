@@ -3,82 +3,96 @@
 // Names must match your tables and columns EXACTLY.
 // ---------------------------------------------------------------
 module.exports = {
-  // One line per year table. "year" is the text shown in the Year dropdown.
-  // When a new year table is added in MySQL, add one more line here.
+  // One line per year. These are the VIEWS made by create_views.sql, not your table itself.
+  // When a new financial year starts, add one view in MySQL and one line here.
   yearTables: [
-    { year: '2026-27', table: 'backlog_2026_27' },
-    { year: '2025-26', table: 'backlog_2025_26' },
-    { year: '2024-25', table: 'backlog_2024_25' },
-    { year: '2023-24', table: 'backlog_2023_24' },
-    { year: '2022-23', table: 'backlog_2022_23' },
-    { year: '2021-22', table: 'backlog_2021_22' },
+    { year: '2027-28', table: 'projects_2027_28' },
+    { year: '2026-27', table: 'projects_2026_27' },
+    { year: '2025-26', table: 'projects_2025_26' },
+    { year: '2024-25', table: 'projects_2024_25' },
+    { year: '2023-24', table: 'projects_2023_24' },
+    { year: '2022-23', table: 'projects_2022_23' },
+    { year: '2021-22', table: 'projects_2021_22' },
+    { year: '2020-21', table: 'projects_2020_21' },
+    { year: '2019-20', table: 'projects_2019_20' },
+    { year: '2018-19', table: 'projects_2018_19' },
+    { year: '2017-18', table: 'projects_2017_18' },
+    { year: '2016-17', table: 'projects_2016_17' },
+    { year: '2015-16', table: 'projects_2015_16' },
+    { year: '2014-15', table: 'projects_2014_15' },
+    { year: '2013-14', table: 'projects_2013_14' },
+    { year: '2012-13', table: 'projects_2012_13' },
+    { year: '2011-12', table: 'projects_2011_12' },
+    { year: '2010-11', table: 'projects_2010_11' },
   ],
 
-  // The filter columns. These column names must exist in EVERY year table,
+  // The filter columns. These column names must exist in EVERY view,
   // except "year", which the app creates itself from the yearTables list above.
   columns: {
     year: 'year',
-    incharge: 'project_responsibility',   // the Incharge
-    customer: 'customer_name',            // the Customer
-    expiry: 'po_expiry_date',             // the PO expiry date
-    acaRef: 'aca_ref_no',                 // e.g. ACAPL/01/25-26
+    incharge: 'Project Manager',   // the Project Manager filter
+    customer: 'Customer Name',     // the Customer Name filter
+    expiry: 'Due Date',            // the Due Date filter and the PO Expiry chart
+    acaRef: 'Job-Code No.',        // e.g. ACAPL/78/14-15
   },
 
-  // Columns shown in the main table, left to right. Each one must exist in
-  // EVERY year table. width is the column width in pixels. type: 'money'
-  // shows Indian number format (12,34,567) and is the column that is totalled.
+  // Columns shown in the main table, left to right. width is the column width in pixels.
+  // type: 'money' shows Indian number format (12,34,567) and is totalled.
   listColumns: [
-    { column: 'aca_ref_no',             label: 'ACA Ref No',       width: 120 },
-    { column: 'year',                   label: 'Year',             width: 72 },
-    { column: 'project_responsibility', label: 'Incharge',         width: 128 },
-    { column: 'customer_name',          label: 'Customer',         width: 102 },
-    { column: 'project_details',        label: 'PO Details',       width: 118 },
-    { column: 'value_inr',              label: 'Value (INR)',      width: 120, type: 'money' },
-    // These two are real MySQL columns (they must exist in EVERY year table).
-    { column: 'billed_value_inr',       label: 'Billed Val',     width: 118, type: 'money' },
-    { column: 'unbilled_inr',           label: 'Unbilled Val',   width: 118, type: 'money' },
+    { column: 'Job-Code No.',    label: 'Job-Code No.',    width: 124 },
+    { column: 'Project Manager', label: 'Project Manager', width: 128 },
+    { column: 'Customer Name',   label: 'Customer Name',   width: 112 },
+    { column: 'Job-Code Desc',   label: 'Job-Code Desc',   width: 118 },
+    { column: 'Segment',         label: 'Segment',         width: 92 },
+    { column: 'Order Amt.',      label: 'Order Amt.',      width: 120, type: 'money' },
+    { column: 'Billed Amt.',     label: 'Billed Amt.',     width: 118, type: 'money' },
+    { column: 'Un-Billed Amt.',  label: 'Un-Billed Amt.',  width: 118, type: 'money' },
   ],
 
   // The main money column. The Total row adds up this column AND every other column with type: 'money'
-  totalColumn: 'value_inr',
+  totalColumn: 'Order Amt.',
 
-  // Extra columns added to the right of the table in the Excel download of the whole table
-  // (the columns above are always included). Each one must exist in EVERY year table.
+  // Columns that are NOT in the main table but are needed for the details box and the downloads.
   exportExtraColumns: [
-    { column: 'po_expiry_date',     label: 'PO Expiry Date' },
-    { column: 'procurement_status', label: 'Procurement Status' },
+    { column: 'End User',         label: 'End User' },
+    { column: 'Division',         label: 'Division' },
+    { column: 'Job-Code Type',    label: 'Job-Code Type' },
+    { column: 'Order No.',        label: 'Order No.' },
+    { column: 'Order Date',       label: 'Order Date' },
+    { column: 'Expired Amt.',     label: 'Expired Amt.', type: 'money' },
+    { column: 'Due Date',         label: 'Due Date' },
+    { column: 'Sales Exec.',      label: 'Sales Exec.' },
+    { column: 'Planning Remarks', label: 'Planning Remarks' },
   ],
 
-  // The column that holds the procurement status (shown in the bar chart).
-  // It must exist in EVERY year table. Empty/NULL values show as "Not set".
-  statusColumn: 'procurement_status',
+  // The ONLY fields shown in the details box and in both Excel downloads, in this order.
+  // Each one must be in listColumns or exportExtraColumns above.
+  fullColumns: [
+    'Job-Code No.', 'Job-Code Desc', 'Customer Name', 'End User', 'Segment', 'Division', 'Job-Code Type',
+    'Order No.', 'Order Date', 'Order Amt.', 'Billed Amt.', 'Un-Billed Amt.', 'Expired Amt.', 'Due Date',
+    'Project Manager', 'Sales Exec.', 'Planning Remarks',
+  ],
 
-  // The bars always shown in the Procurement Status chart, top to bottom.
-  // They never disappear: a status with no projects shows 0. A status that is
-  // not in this list (for example MySE) is not shown. Spelling is not case-sensitive.
+  // The column shown in the Procurement Status chart. Empty/NULL values show as "Not set".
+  statusColumn: 'Procurement Status',
+
+  // The bars always shown in the Procurement Status chart. A status that is not in this
+  // list is not shown. Spelling is not case-sensitive. Check query 3 in create_views.sql.
   statusBars: ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'],
 
-  // ENTRY TAB: the kind of box each column gets when a project is added or edited.
-  // One line per column (the name must match MySQL exactly). type is one of:
-  //   'text'     one-line text
-  //   'longtext' bigger text box (several lines)
-  //   'money'    an amount in rupees: only digits and up to 2 decimals, never negative
-  //   'number'   any number
-  //   'date'     a date picked from a calendar
-  //   'choice'   a dropdown: the person can only pick from "choices" (the first, empty line means "not set")
-  //   'suggest'  text, but the names already used in the database are offered while typing (from: 'incharge' or 'customer')
-  // A column that is not listed here gets the box that matches its MySQL type.
+  // ENTRY TAB: the views are READ-ONLY, so nothing can be added, changed or deleted.
+  // These lines only decide which kind of box each column gets.
+  // Types: 'text', 'longtext', 'money', 'number', 'date', 'choice', 'suggest'.
   entryFields: {
-    aca_ref_no:             { type: 'text' },
-    project_responsibility: { type: 'suggest', from: 'incharge' },
-    customer_name:          { type: 'suggest', from: 'customer' },
-    project_details:        { type: 'longtext' },
-    value_inr:              { type: 'money' },
-    billed_value_inr:       { type: 'money' },
-    unbilled_inr:           { type: 'money' },
-    po_expiry_date:         { type: 'date' },
-    // Add or remove statuses here.
-    procurement_status:     { type: 'choice', choices: ['Completed', 'ORDER CANCELLED', 'In progress'] },
+    'Job-Code No.':       { type: 'text' },
+    'Project Manager':    { type: 'suggest', from: 'incharge' },
+    'Customer Name':      { type: 'suggest', from: 'customer' },
+    'Job-Code Desc':      { type: 'longtext' },
+    'Order Amt.':         { type: 'money' },
+    'Billed Amt.':        { type: 'money' },
+    'Un-Billed Amt.':     { type: 'money' },
+    'Due Date':           { type: 'date' },
+    'Procurement Status': { type: 'choice', choices: ['Completed', 'ORDER CANCELLED', 'In progress'] },
   },
 
   // Safety limit: the most rows sent to the page at once

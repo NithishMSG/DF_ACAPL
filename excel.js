@@ -166,12 +166,15 @@ function workbook(sheetName, rows, widths, options) {
 const widthFor = (texts, min = 10, max = 50) =>
   Math.min(max, Math.max(min, ...texts.map((t) => String(t).length + 2)));
 
+// The fields of both downloads (config.js fullColumns), in that order.
+function fullColumns() {
+  const known = [...config.listColumns, ...(config.exportExtraColumns || [])];
+  return config.fullColumns.map((name) => known.find((c) => c.column === name) || { column: name, label: name });
+}
+
 // ---------- 1) The whole (filtered) table ----------
 function tableWorkbook(data) {
-  const cols = [...config.listColumns];
-  (config.exportExtraColumns || []).forEach((extra) => {
-    if (!cols.some((c) => c.column === extra.column)) cols.push(extra);
-  });
+  const cols = fullColumns();
   const rows = [cols.map((c) => ({ v: c.label || pretty(c.column), s: S.header }))];
   data.rows.forEach((row) => {
     rows.push(cols.map((c) => {
@@ -203,15 +206,14 @@ function projectWorkbook(records) {
   const rows = [[{ v: 'Field', s: S.header }, { v: 'Value', s: S.header }]];
   records.forEach((record, i) => {
     if (i > 0) rows.push([{ v: '', s: 0 }, { v: '', s: 0 }]); // blank line between records
-    const hidden = (config.hideFields || []).map((h) => String(h).toLowerCase());
-    Object.entries(record).forEach(([name, raw]) => {
-      if (hidden.includes(name.toLowerCase())) return; // internal fields (config.js hideFields)
+    fullColumns().forEach((c) => {
+      const raw = record[c.column];
       const text = nice(raw);
       if (text === '') return; // empty fields are left out, like in the details box
-      const value = name === config.totalColumn && isNumber(raw)
+      const value = c.type === 'money' && isNumber(raw)
         ? { v: Number(raw), s: S.fieldMoney }
         : { v: text, s: S.fieldValue };
-      rows.push([{ v: pretty(name), s: S.fieldName }, value]);
+      rows.push([{ v: c.label, s: S.fieldName }, value]);
     });
   });
   const valueWidth = widthFor(rows.slice(1).map((r) => (typeof r[1].v === 'number' ? '123456789.00' : r[1].v)), 20, 70);

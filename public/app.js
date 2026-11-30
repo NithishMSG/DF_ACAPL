@@ -1340,7 +1340,70 @@ function saveToDownloads(blob, name) {
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
-// The Save window. Resolves to true when the file was saved, false when the person cancelled.
+// The "Download Complete" card: slides in at the bottom right, a green tick draws itself,
+// a thin bar counts down, and the card slides away by itself after 5 seconds (or click it to close).
+function showDownloadToast(info) {
+  let stack = document.getElementById('toast-stack');
+  if (!stack) {
+    stack = document.createElement('div');
+    stack.id = 'toast-stack';
+    document.body.appendChild(stack);
+  }
+  const NS = 'http://www.w3.org/2000/svg';
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.setAttribute('role', 'status');
+  toast.setAttribute('aria-live', 'polite');
+
+  const badge = document.createElement('div');
+  badge.className = 'toast-badge';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 52 52');
+  const circle = document.createElementNS(NS, 'circle');
+  circle.setAttribute('cx', 26); circle.setAttribute('cy', 26); circle.setAttribute('r', 23);
+  circle.setAttribute('class', 'toast-circle');
+  const tick = document.createElementNS(NS, 'path');
+  tick.setAttribute('d', 'M15 27 l8 8 l15 -17');
+  tick.setAttribute('class', 'toast-tick');
+  svg.append(circle, tick);
+  badge.appendChild(svg);
+
+  const text = document.createElement('div');
+  text.className = 'toast-text';
+  const head = document.createElement('strong');
+  head.textContent = 'Download Complete';
+  const file = document.createElement('span');
+  file.className = 'toast-file';
+  file.textContent = info.name;
+  file.title = info.name;
+  const where = document.createElement('small');
+  where.textContent = info.where;
+  text.append(head, file, where);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Close');
+  close.textContent = '\u00d7';
+
+  const bar = document.createElement('div');
+  bar.className = 'toast-bar';
+
+  toast.append(badge, text, close, bar);
+  stack.appendChild(toast);
+
+  let gone = false;
+  const dismiss = () => {
+    if (gone) return;
+    gone = true;
+    toast.classList.add('toast-out');
+    setTimeout(() => toast.remove(), 400);
+  };
+  toast.addEventListener('click', dismiss);
+  setTimeout(dismiss, 5000);
+}
+
+// The Save window. Resolves to { name, where } when the file was saved, false when the person cancelled.
 function saveWithDialog(blob, suggested) {
   return new Promise((resolve) => {
     const canBrowse = typeof window.showSaveFilePicker === 'function';
@@ -1390,7 +1453,7 @@ function saveWithDialog(blob, suggested) {
     const setBusy = (on) => { [input, browse, quick, cancel].forEach((n) => { n.disabled = on; }); };
 
     let closed = false;
-    function finish(saved) {
+    function finish(saved) { // saved = { name, where } or false
       if (closed) return;
       closed = true;
       document.removeEventListener('keydown', onKey, true);
@@ -1409,7 +1472,7 @@ function saveWithDialog(blob, suggested) {
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
 
-    quick.addEventListener('click', () => { saveToDownloads(blob, fullName()); finish(true); });
+    quick.addEventListener('click', () => { const saved = fullName(); saveToDownloads(blob, saved); finish({ name: saved, where: 'Saved in your Downloads folder' }); });
     cancel.addEventListener('click', () => finish(false));
     browse.addEventListener('click', async () => {
       let handle;
@@ -1428,8 +1491,7 @@ function saveWithDialog(blob, suggested) {
         const writer = await handle.createWritable();
         await writer.write(blob);
         await writer.close();
-        setMsg('Saved as ' + handle.name);
-        setTimeout(() => finish(true), 900);
+        finish({ name: handle.name, where: 'Saved in the folder you chose' }); // the window closes at once; the card says it is done
       } catch (err) {
         setBusy(false);
         setMsg('Could not save the file: ' + (err && err.message), true);
@@ -1466,7 +1528,8 @@ async function downloadExcel(url, fetchOptions, fallbackName, button, showError)
   }
   if (!blob) return;
   try {
-    await saveWithDialog(blob, name); // rename + choose the folder
+    const saved = await saveWithDialog(blob, name); // rename + choose the folder
+    if (saved) showDownloadToast(saved); // the window is gone: show the "Download Complete" card
   } catch (err) {
     showError('Could not save: ' + err.message);
   }

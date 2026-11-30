@@ -4,12 +4,13 @@ A web app that runs on your own computer. It reads the project backlog from a My
 
 ## What it does
 
-- **Projects table** with filters for ACA Ref No, Year, Project Incharge, Customer, Procurement Status, Amount (Value / Billed / Unbilled) and PO Expiry Date. Click a row to see its details. The **search box** under the table (next to Download) keeps only the rows that contain what you type; several words must all match, matches are highlighted, and the Total follows the rows shown. Click a column title to sort. The Total row adds up all matching projects.
-- **Charts** (the bar chart and pie chart are drawn with [Chart.js](https://www.chartjs.org)):
+- **Projects table** with filters for ACA Ref No, Year, Incharge, Customer, Procurement Status, Amount (Value / Billed / Unbilled) and PO Expiry Date. Click a row to see its details. The **search box** at the right end of the bar above the table (after the Projects, Value, Billed and Unbilled figures) keeps only the rows that contain what you type; several words must all match, matches are highlighted, and the Total follows the rows shown. Click a column title to sort. The Total row at the bottom of the table adds up all matching projects, and holds the **Download** button (whole filtered table, Excel).
+- **Charts tab** (right after the Projects tab; it shows the same filters on the left and the three charts follow them; the search box is only for the table; the bar chart and pie chart are drawn with [Chart.js](https://www.chartjs.org)):
   - **PO Expiry:** the number of POs expiring in each month of the chosen year.
   - **Procurement Status:** bars that follow the filters, with the count at the end of each bar. Point at a bar to see its count and percentage. **Click a bar to filter the table by that status** (click it again to remove the filter). Clicking a table row outlines that project's status bar.
   - **Pie chart:** sample data for now. Point at a slice, or at a line in the legend, to see its value and percentage.
 - **Excel download:** the whole filtered table, or one selected project, or a Custom report. After you click Download, a Save window opens: type a new file name and click **Browse and save...** to choose the folder (Chrome and Edge). In other browsers the file goes to the Downloads folder with the name you typed. The page can only show the file name, never the full folder path; that is a browser safety rule.
+- **Summary cards and filter chips:** totals above the table, and one chip for each active filter (click it to remove).
 - **Entry tab** (password protected): add, update and delete projects.
 - **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, and a Download button (Excel). For example:
   - `customer, value and billed of tata`
@@ -34,7 +35,6 @@ A web app that runs on your own computer. It reads the project backlog from a My
    ```
    npm install dotenv express mysql2 chart.js@4.4.7
    ```
-   This also installs React and esbuild (the tool that turns the React files into one file the browser can read).
 2. Create a file named `.env` in the project folder (copy `.env.example` and fill in your values):
    ```
    DB_HOST=localhost
@@ -48,20 +48,9 @@ A web app that runs on your own computer. It reads the project backlog from a My
    Never share or upload `.env`. Use a different password for `ENTRY_PASSWORD` than for the database.
 3. Check `config.js`. It is the only file that lists the table names, column names, table columns and status bars. When a new year table is added in MySQL, add one more line to `yearTables`.
 
-## Build the React page
-
-The page boxes (header, filters, table, Entry tab, Custom tab) are written as React components in the `src` folder. The browser cannot read those files directly, so build them into `public/react-app.js`:
-
-```
-npm run build
-```
-
-Do this once after `npm install`, and again every time you change a file in `src`. Changing `app.js` or `style.css` does not need a build.
-
 ## Run
 
 ```
-npm run build
 node server.js
 ```
 
@@ -74,21 +63,19 @@ taskkill /F /IM node.exe
 node server.js
 ```
 
-Changes to files in the `public` folder only need Ctrl+F5 in the browser.
+The page is written in **React** (the `src` folder). `public/react-app.js` is the built result, so running the app needs no build.
+
+- After changing `public/style.css` or `public/index.html`: press Ctrl+F5.
+- After changing anything in `src`: run `npm install` (first time only), then `npm run build`, then press Ctrl+F5.
 
 On start, the server checks the database and every year table. If a column name in `config.js` is wrong, it says which one and stops.
 
 ## Project files
 
 ```
-build.js         turns src/ (React) into public/react-app.js
-src/
-  main.jsx       starts React and puts the page into <div id="root">
-  App.jsx        the whole page, built from the components below
-  components/    Header, Filters, ProjectsMain, EntryTab, CustomTab (.jsx)
 .env             your passwords (never uploaded)
 .gitignore       lists what git must not upload (.env, node_modules)
-package.json     the packages the app needs (dotenv, express, mysql2, chart.js, react, react-dom, esbuild)
+package.json     the packages the app needs (and the React build tools)
 node_modules/    the installed packages (made by npm install, never uploaded)
 config.js        table and column names, widths, status bars
 server.js        web server, Entry password and lock, Excel routes, /api/report,
@@ -96,13 +83,22 @@ server.js        web server, Entry password and lock, Excel routes, /api/report,
 queries.js       all database queries (view, filter, add, edit, delete)
 ask.js           turns a typed Custom-tab request into columns + filters
 excel.js         builds the .xlsx download files
+src/             the React source code of the page
+  main.jsx       header, clock, tabs
+  projects.jsx   loading data, summary cards, filter chips
+  filters.jsx    the filter column
+  table.jsx      the projects table
+  details.jsx    the details box
+  panels.jsx     PO Expiry months and the charts (shown in the Charts tab)
+  entry.jsx      Entry tab
+  custom.jsx     Custom tab
+  util.js        shared helpers
+  download.js    Save window and "Download Complete" card
+  chartkit.js    Chart.js colours and drawing extras
 public/
-  index.html     the empty page shell: loads react-app.js, then app.js
-  react-app.js   made by npm run build (do not edit by hand)
-  style.css      colours and layout
-  enhance.css    look upgrades (colours, shadows, hover effects), loaded after style.css; remove its <link> line in index.html to undo
-  font.css       the font
-  app.js         everything the page does, including the charts
+  index.html     an almost empty page that loads the app
+  style.css      all the styling in one file (later sections win)
+  react-app.js   GENERATED by npm run build; never edit it
   logo.png       company logo
 ```
 
@@ -135,8 +131,8 @@ The Custom tab works fully offline. It uses no AI and no internet. If it finds n
 | "Could not use the database" at start | Check MySQL is running and the `.env` values are right |
 | "Table ... does not have column(s)" | Fix the names in `config.js` so they match MySQL |
 | Charts look plain or old | Chart.js is not loading. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run `npm install chart.js@4.4.7`, restart `node server.js`, then press Ctrl+F5 |
-| The page is blank, or the filters and table are missing | `public\react-app.js` is missing or old. Run `npm run build`, then Ctrl+F5 |
-| Page shows old buttons or missing filters | Press Ctrl+F5, and check the newest `index.html`, `app.js` and `style.css` are in `public` |
+| The page is blank, or the filters and table are missing | `public\index.html` is old or a wrong file was copied into it. Its first line must be `<!DOCTYPE html>`. Then press Ctrl+F5 |
+| Page shows old buttons or missing filters | Press Ctrl+F5, and check the newest `index.html`, `react-app.js` and `style.css` are in `public` |
 | "The server gave an unexpected answer" | An old `server.js` is running. Stop it and start `node server.js` again |
 | Download says the feature is missing | `server.js` or `excel.js` is old or missing |
 | Browser shows code instead of the page | A wrong file was copied into `public\index.html`. Its first line must be `<!DOCTYPE html>` |

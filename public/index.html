@@ -7,20 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" /> <!-- fonts: Inter (page) and Playfair Display (company name and banner) -->
-  <link rel="stylesheet" href="style.css" />
-  <link rel="stylesheet" href="font.css" />
-  <link rel="stylesheet" href="enhance.css" /> <!-- look and colour upgrades; delete this line to go back to the old look -->
-  <link rel="stylesheet" href="headers.css" /> <!-- the two headers (company bar and Project Details banner); delete this line to go back to the old headers -->
-  <link rel="stylesheet" href="layout.css" /> <!-- corporate polish for the whole page (cards, table, filters, buttons, details); delete this line to go back -->
-  <link rel="stylesheet" href="textcase.css" /> <!-- one text case (Title Case) for headings, buttons and labels; keep LAST -->
+  <link rel="stylesheet" href="style.css" /> <!-- all the styling, in one file -->
 </head>
 <body>
-  <!-- The page itself (header, filters, table, Entry tab, Custom tab) is built by React from the src folder.
-       It is put in this box when react-app.js runs. "display: contents" keeps the layout exactly as before. -->
+  <!-- React builds the whole page inside this box (source code is in the src folder) -->
   <div id="root" style="display: contents"></div>
-
-  <script src="/vendor/chart.umd.js"></script> <!-- Chart.js (if missing, the page uses the old hand-drawn charts) -->
-  <script src="react-app.js"></script> <!-- React: builds the page boxes. Must come before app.js -->
-  <script src="app.js"></script>
+  <script src="/vendor/chart.umd.js"></script> <!-- Chart.js (if missing, the page uses simple built-in charts) -->
+  <script src="react-app.js"></script>
 </body>
 </html>

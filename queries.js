@@ -5,6 +5,9 @@ const config = require('./config');
 
 const { yearTables, columns, listColumns } = config;
 const maxRows = Number(config.maxRows) || 1000;
+const extraColumns = config.exportExtraColumns || [];
+// Every money column that gets a total: the table's, plus money columns only in the details / Excel.
+const allMoney = [...listColumns, ...extraColumns].filter((c) => c.type === 'money').map((c) => c.column);
 // The dropdown filters, from the top of the filter panel downwards. Each dropdown only
 // lists values that fit the dropdowns above it. (The PO expiry date is not a dropdown: it is
 // a "from - to" date range, handled separately below.)
@@ -15,6 +18,43 @@ const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'
 // Wraps a table/column name in backticks so MySQL reads it as a name.
 function q(name) {
   return '`' + String(name).replace(/`/g, '``') + '`';
+}
+
+// ---------------------------------------------------------------------------
+// Billed / Unbilled fill: when one of the two amounts is empty and the Value and the other one are there,
+//   Unbilled = Value - Billed        and        Billed = Value - Unbilled   (never below 0).
+// An amount that is stored is never changed, and when both are empty they stay empty.
+// The three columns are found from config.js: totalColumn, and the money columns with "billed" / "unbilled" in the name.
+// To switch this off, add  fillAmounts: false  to config.js.
+// ---------------------------------------------------------------------------
+const plainName = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+const moneyNames = [...listColumns, ...extraColumns].filter((c) => c.type === 'money').map((c) => c.column);
+const unbilledCol = moneyNames.find((n) => plainName(n).includes('unbilled'));
+const billedCol = moneyNames.find((n) => plainName(n).includes('billed') && n !== unbilledCol);
+const valueCol = config.totalColumn;
+const canFill = config.fillAmounts !== false && Boolean(unbilledCol && billedCol && valueCol) && !listColumns.some((c) => c.computed);
+
+// The SQL for one column of the combined source (the Billed and Unbilled columns get the fill).
+function columnSql(name) {
+  if (!canFill || (name !== billedCol && name !== unbilledCol)) return q(name);
+  const v = q(valueCol);
+  const own = q(name);
+  const other = q(name === billedCol ? unbilledCol : billedCol);
+  return `CASE WHEN ${own} IS NOT NULL THEN ${own} WHEN ${v} IS NOT NULL AND ${other} IS NOT NULL THEN GREATEST(${v} - ${other}, 0) END AS ${own}`;
+}
+
+// The same fill for one row that was read from a year table (the details box and the one-project Excel).
+function fillRow(row) {
+  if (!canFill) return row;
+  const num = (x) => (x === null || x === undefined || String(x).trim() === '' || !Number.isFinite(Number(x)) ? null : Number(x));
+  const v = num(row[valueCol]);
+  const b = num(row[billedCol]);
+  const u = num(row[unbilledCol]);
+  const money = (x) => (Math.round(Math.max(0, x) * 100) / 100).toFixed(2); // like the DECIMAL columns: "2000000.00"
+  const out = { ...row };
+  if (b === null && v !== null && u !== null) out[billedCol] = money(v - u);
+  if (u === null && v !== null && b !== null) out[unbilledCol] = money(v - b);
+  return out;
 }
 
 // The Billed Value / Unbilled Value columns are worked out here, not stored in MySQL:
@@ -41,8 +81,9 @@ function combinedSource() {
     ...Object.values(columns), config.statusColumn, config.totalColumn,
     ...(config.billedColumn ? [config.billedColumn] : []), // only used by "computed" columns
     ...listColumns.filter((c) => !c.computed).map((c) => c.column),
+    ...extraColumns.map((c) => c.column),
   ];
-  const cols = [...new Set(names)].filter((n) => n !== columns.year).map(q).join(', ');
+  const cols = [...new Set(names)].filter((n) => n !== columns.year).map(columnSql).join(', ');
   const extra = computedSql(); // e.g. , CASE WHEN ... END AS `billed_value`
   const selects = yearTables.map((t) => {
     const label = "'" + String(t.year).replace(/'/g, "''") + "'";
@@ -150,14 +191,14 @@ function groupStatuses(rows) {
 async function getProjects(pool, filters, rowLimit = maxRows) {
   const { parts, params } = buildWhere(filters);
   const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
-  const wanted = new Set([columns.year, columns.acaRef, columns.expiry, columns.customer, config.statusColumn, ...listColumns.map((c) => c.column)]);
+  const wanted = new Set([columns.year, columns.acaRef, columns.expiry, columns.customer, config.statusColumn, ...listColumns.map((c) => c.column), ...extraColumns.map((c) => c.column)]);
   const cols = [...wanted].map(q).join(', ');
   const source = combinedSource();
   const rowsSql =
     `SELECT ${cols} FROM ${source} ${where} ` +
     `ORDER BY ${q(columns.year)} DESC, ${q(columns.acaRef)} ASC LIMIT ${Number(rowLimit) || maxRows}`;
   // The Total row adds up every money column (Value, Billed Value, Unbilled Value).
-  const moneyColumns = listColumns.filter((c) => c.type === 'money').map((c) => c.column);
+  const moneyColumns = [...new Set(allMoney)];
   const sumSql =
     `SELECT COUNT(*) AS n${moneyColumns.map((c, i) => `, SUM(${q(c)}) AS ${q('t' + i)}`).join('')} FROM ${source} ${where}`;
   // Number of projects per status (empty / NULL status counts as "Not set").
@@ -165,10 +206,16 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
   const statusSql =
     `SELECT COALESCE(NULLIF(TRIM(${stCol}), ''), 'Not set') AS status, COUNT(*) AS n ` +
     `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${stCol}), ''), 'Not set') ORDER BY n DESC`;
-  const [[rows], [sums], [statuses]] = await Promise.all([
+  // Number of projects per Segment (empty / NULL segment counts as "Not set"). Any number of segments.
+  const sgCol = q(config.segmentColumn || 'Segment');
+  const segmentSql =
+    `SELECT COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') AS segment, COUNT(*) AS n ` +
+    `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') ORDER BY n DESC`;
+  const [[rows], [sums], [statuses], [segments]] = await Promise.all([
     pool.query(rowsSql, params),
     pool.query(sumSql, params),
     pool.query(statusSql, params),
+    pool.query(segmentSql, params),
   ]);
   const totals = {};
   moneyColumns.forEach((c, i) => { totals[c] = Number(sums[0]['t' + i]) || 0; });
@@ -178,6 +225,7 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
     total: totals[config.totalColumn] || 0, // Value (INR) total
     totals, // { value_inr: ..., billed_value: ..., unbilled_value: ... }
     statusCounts: groupStatuses(statuses),
+    segmentCounts: segments.map((s) => ({ segment: String(s.segment), n: Number(s.n) })),
   };
 }
 
@@ -224,7 +272,7 @@ async function getDetails(pool, year, acaRef) {
     `SELECT * FROM ${q(entry.table)} ` +
     `WHERE COALESCE(${q(columns.acaRef)}, '') = ? LIMIT 20`;
   const [rows] = await pool.query(sql, [acaRef]);
-  return rows.map((row) => ({ year: entry.year, ...row })); // put the year first
+  return rows.map((row) => ({ year: entry.year, ...fillRow(row) })); // put the year first
 }
 
 // ---------------------------------------------------------------------------

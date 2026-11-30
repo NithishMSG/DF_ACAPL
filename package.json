@@ -1,17 +1,17 @@
 {
   "scripts": {
-    "build": "node build.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "esbuild src/main.jsx --bundle --minify --jsx=automatic --target=es2020 --banner:js=\"/*GENERATED_by_npm_run_build,_do_not_edit*/\" --outfile=public/react-app.js"
   },
   "dependencies": {
     "chart.js": "^4.4.7",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "mysql2": "^3.24.6",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "mysql2": "^3.24.6"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.28.2",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
   }
 }

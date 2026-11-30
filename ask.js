@@ -11,7 +11,7 @@ function userError(message) {
 }
 
 
-const LABELS = { acaRef: 'ACA Ref No', year: 'Year', incharge: 'Incharge', customer: 'Customer', procStatus: 'Procurement Status' };
+const LABELS = { acaRef: 'Job-Code No.', year: 'Year', incharge: 'Project Manager', customer: 'Customer Name', procStatus: 'Procurement Status' };
 const NOTHING_FOUND = 'I could not find any filter in that question. Try a name exactly as it appears (like GAJENDRA), a status (like completed), a month (like March 2027), or "expiring next month".';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -43,7 +43,7 @@ function finish(filters, notes, via, extraParts = []) {
   });
   parts.push(...extraParts); // e.g. the amount condition
   if (filters.expiryFrom || filters.expiryTo) {
-    parts.push(`PO Expiry: ${filters.expiryFrom ? show(filters.expiryFrom) : 'any'} to ${filters.expiryTo ? show(filters.expiryTo) : 'any'}`);
+    parts.push(`Due Date: ${filters.expiryFrom ? show(filters.expiryFrom) : 'any'} to ${filters.expiryTo ? show(filters.expiryTo) : 'any'}`);
   }
   const empty = parts.length === 0;
   const all = [...notes];
@@ -281,8 +281,8 @@ const rupees = (n) => '₹' + Number(n).toLocaleString('en-IN');
 function moneyColumns() {
   const money = (config.listColumns || []).filter((c) => c.type === 'money');
   return {
-    unbilled: money.find((c) => /unbilled/i.test(c.column)),
-    billed: money.find((c) => /billed/i.test(c.column) && !/unbilled/i.test(c.column)),
+    unbilled: money.find((c) => /un-?billed/i.test(c.column)),
+    billed: money.find((c) => /billed/i.test(c.column) && !/un-?billed/i.test(c.column)),
     value: money.find((c) => c.column === config.totalColumn) || money[0],
   };
 }
@@ -292,6 +292,7 @@ function moneyColumns() {
 function parseAmounts(text, notes) {
   const cols = moneyColumns();
   let t = String(text).toLowerCase()
+    .replace(/\bun-billed\b/g, 'unbilled') // the table writes it with a hyphen
     .replace(/\b(?:fully|completely|entirely|totally)\s+billed\b/g, 'zero unbilled') // everything is billed = nothing unbilled
     .replace(/\b(?:nothing\s+(?:is\s+|has\s+been\s+)?billed|no\s+billing|not\s+billed\s+at\s+all|never\s+billed)\b/g, 'zero billed')
     .replace(/\bwithout\s+(unbilled|billed)\b/g, 'zero $1')
@@ -562,16 +563,16 @@ const prettyName = (name) => String(name).replace(/_/g, ' ').replace(/\s+/g, ' '
 
 // Other ways of naming each column (the label from config.js and the column name are always understood too).
 const COLUMN_WORDS = {
-  aca_ref_no: ['aca ref no', 'aca ref number', 'aca reference', 'aca ref', 'ref no', 'ref number', 'reference number', 'reference', 'ref'],
+  'Job-Code No.': ['job code no', 'job code number', 'job code', 'job-code no', 'job-code', 'jobcode', 'aca ref no', 'aca ref', 'ref no', 'ref number', 'reference number', 'reference', 'ref'],
   year: ['financial year', 'year'],
-  project_responsibility: ['project incharge', 'project in charge', 'project responsibility', 'incharge', 'in charge', 'responsible', 'responsibility'],
-  customer_name: ['customer name', 'customer', 'client'],
-  project_details: ['project details', 'project detail', 'details', 'detail', 'description'],
-  value_inr: ['value inr', 'project value', 'order value', 'po value', 'value', 'amount'],
-  billed_value_inr: ['billed value', 'billed val', 'billed amount', 'billed'],
-  unbilled_inr: ['unbilled value', 'unbilled val', 'unbilled amount', 'unbilled'],
-  po_expiry_date: ['po expiry date', 'po expiry dates', 'po expiry', 'expiry date', 'expiry dates', 'expiry', 'po date'],
-  procurement_status: ['procurement status', 'status'],
+  'Project Manager': ['project manager', 'manager', 'project incharge', 'project in charge', 'incharge', 'in charge', 'responsible'],
+  'Customer Name': ['customer name', 'customer', 'client'],
+  'Job-Code Desc': ['job code desc', 'job code description', 'job-code desc', 'job-code description', 'po details', 'project details', 'details', 'detail', 'description', 'desc'],
+  'Order Amt.': ['order amt', 'order amount', 'order value', 'project value', 'po value', 'value', 'amount'],
+  'Billed Amt.': ['billed amt', 'billed amount', 'billed value', 'billed val', 'billed'],
+  'Un-Billed Amt.': ['un-billed amt', 'un-billed amount', 'un-billed value', 'un-billed', 'unbilled amt', 'unbilled amount', 'unbilled value', 'unbilled val', 'unbilled'],
+  'Due Date': ['due date', 'due dates', 'po expiry date', 'po expiry dates', 'po expiry', 'expiry date', 'expiry dates', 'expiry'],
+  'Procurement Status': ['procurement status', 'status'],
 };
 
 // Every column a report may show: the main table columns, then the extra Excel columns (config.js).
@@ -603,7 +604,7 @@ function findReportColumns(q, notes) {
   let everything = false;
   text = text.replace(/\b(?:all|every|entire|full|whole)\s+(?:the\s+)?(?:columns?|fields?)\b/g, () => { everything = true; return ' '; });
 
-  const tokens = text.replace(/[,;]/g, ' , ').replace(/:/g, ' ').replace(/[&+]/g, ' & ').split(/\s+/).filter(Boolean).map((t) => t.replace(/[?!]+$/, ''));
+  const tokens = text.replace(/[,;]/g, ' , ').replace(/:/g, ' ').replace(/[&+]/g, ' & ').split(/\s+/).filter(Boolean).map((t) => t.replace(/[?!.]+$/, '')).filter(Boolean);
   const termAt = (i) => {
     for (const p of phrases) {
       if (p.words.every((w, k) => tokens[i + k] === w)) return { col: p.col, len: p.words.length };
