@@ -1,6 +1,6 @@
-// The three blocks under the table: PO Expiry months, Procurement Status bars, Pie chart.
+// The blocks of the Charts tab: Monthly Manager Performance (line chart), PO Expiry months, Segment bars, Procurement Status pie.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { titleCase, tidyStatus, plain, statusColor } from './util';
+import { titleCase, tidyStatus, plain, statusColor, inr, shortInr } from './util';
 import * as kit from './chartkit';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -34,7 +34,7 @@ function Months({ settings, rows }) {
   const counts = perYear[year] || Array(12).fill(0);
   const most = Math.max(1, ...counts);
   return (
-    <section className="panel">
+    <section className="panel panel-months">
       <h3 className="month-head">
         <span>PO Expiry in</span>
         <select id="expiry-year" aria-label="Year of PO expiry" value={year} onChange={(e) => setWanted(e.target.value)}>
@@ -53,6 +53,175 @@ function Months({ settings, rows }) {
             </div>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Monthly Manager Performance: projects and Order Amt. per month, for one year and one Project Manager (or all).
+// ---------------------------------------------------------------------------------------------
+const NAVY = '#1e3a8a';
+const ORANGE = '#ea580c';
+
+// [{ manager, y, m, n, value }] = the projects of each manager in each month (month of the Order Date).
+// The server counts all matching projects; if it is an old server, the loaded rows are counted instead.
+function monthlyItems(data, settings) {
+  if (Array.isArray(data.monthlyCounts)) {
+    return data.monthlyCounts.map((c) => { const [y, m] = String(c.ym).split('-').map(Number); return { manager: c.manager, y, m, n: c.n, value: c.value }; });
+  }
+  const dateColumn = settings.monthlyDateColumn || 'Order Date';
+  const found = new Map();
+  data.rows.forEach((r) => {
+    const d = String(r[dateColumn] || '').match(/^(\d{4})-(\d{2})/);
+    if (!d) return;
+    const manager = String(r[settings.columns.incharge] ?? '').replace(/\s+/g, ' ').trim() || 'Not set';
+    const key = manager.toLowerCase() + '|' + d[1] + d[2];
+    const hit = found.get(key) || { manager, y: Number(d[1]), m: Number(d[2]), n: 0, value: 0 };
+    hit.n += 1;
+    hit.value += Number(r[settings.totalColumn]) || 0;
+    found.set(key, hit);
+  });
+  return [...found.values()];
+}
+
+// Chart.js canvas: "line" = two lines, "combo" = Project Value as bars + No. of Projects as a line.
+function MonthlyChart({ n, value, mode, year }) {
+  const canvas = useRef(null);
+  const chart = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    kit.setupChartJs(() => { if (alive && chart.current) chart.current.update('none'); });
+    const combo = mode === 'combo';
+    const area = (ctx) => {
+      const a = ctx.chart.chartArea;
+      if (!a) return 'rgba(30, 58, 138, 0.12)';
+      const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+      g.addColorStop(0, 'rgba(30, 58, 138, 0.28)');
+      g.addColorStop(1, 'rgba(30, 58, 138, 0.02)');
+      return g;
+    };
+    const bars = (ctx) => {
+      const a = ctx.chart.chartArea;
+      if (!a) return NAVY;
+      const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+      g.addColorStop(0, '#5b7bd0');
+      g.addColorStop(1, NAVY);
+      return g;
+    };
+    const dots = (color) => ({ pointRadius: 4, pointHoverRadius: 6, pointBackgroundColor: '#ffffff', pointBorderColor: color, pointBorderWidth: 2 });
+    chart.current = new window.Chart(canvas.current, {
+      type: combo ? 'bar' : 'line',
+      data: {
+        labels: MONTHS.map((m) => m.slice(0, 3)),
+        datasets: [
+          combo
+            ? { type: 'bar', label: 'Project Value', yAxisID: 'y', data: [], backgroundColor: bars, borderRadius: 6, maxBarThickness: 30, order: 2 }
+            : { type: 'line', label: 'Project Value', yAxisID: 'y', data: [], borderColor: NAVY, borderWidth: 2.5, backgroundColor: area, fill: true, tension: 0.35, ...dots(NAVY), order: 2 },
+          { type: 'line', label: 'No. of Projects', yAxisID: 'y1', data: [], borderColor: ORANGE, backgroundColor: ORANGE, borderWidth: 2.5, tension: 0.35, ...dots(ORANGE), order: 1 },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, layout: { padding: { top: 6, right: 4 } },
+        interaction: { mode: 'index', intersect: false },
+        animation: kit.reduceMotion() ? false : { duration: 800, easing: 'easeOutCubic' },
+        plugins: {
+          legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 18 } },
+          tooltip: {
+            ...kit.TOOLTIP,
+            callbacks: {
+              title: (items) => `${MONTHS[items[0].dataIndex]} ${items[0].chart.$year}`,
+              label: (it) => (it.dataset.yAxisID === 'y1' ? ` Projects: ${it.parsed.y}` : ` Project Value: \u20b9 ${inr(it.parsed.y)}`),
+            },
+          },
+        },
+        scales: {
+          x: { grid: { display: false }, border: { color: '#cbd5e1' } },
+          y: { beginAtZero: true, position: 'left', grid: { color: '#e2e8f0' }, border: { display: false }, ticks: { maxTicksLimit: 6, callback: (v) => '\u20b9 ' + shortInr(v) } },
+          y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, border: { display: false }, ticks: { precision: 0, maxTicksLimit: 6 } },
+        },
+      },
+    });
+    return () => { alive = false; chart.current.destroy(); chart.current = null; };
+  }, [mode]);
+
+  useEffect(() => {
+    const c = chart.current;
+    c.$year = year;
+    c.data.datasets[0].data = value;
+    c.data.datasets[1].data = n;
+    c.update();
+  }, [n, value, year, mode]);
+
+  return <canvas ref={canvas} role="img" aria-label="Projects and project value per month" />;
+}
+
+function MonthlyPerformance({ settings, data }) {
+  const [wantedYear, setWantedYear] = useState(null);
+  const [wantedManager, setWantedManager] = useState(''); // '' = all managers
+  const [mode, setMode] = useState('line');
+  const items = useMemo(() => monthlyItems(data, settings), [data, settings]);
+  const now = new Date();
+
+  const years = useMemo(() => [...new Set(items.map((i) => i.y))].sort((a, b) => b - a), [items]);
+  // [[lowercase name, shown name]] sorted by name
+  const managers = useMemo(() => {
+    const seen = new Map();
+    items.forEach((i) => { if (!seen.has(i.manager.toLowerCase())) seen.set(i.manager.toLowerCase(), i.manager); });
+    return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [items]);
+  const year = years.includes(wantedYear) ? wantedYear : years.includes(now.getFullYear()) ? now.getFullYear() : years[0] ?? now.getFullYear();
+  const manager = managers.some(([key]) => key === wantedManager) ? wantedManager : '';
+  const managerName = manager ? titleCase(managers.find(([key]) => key === manager)[1]) : 'All managers';
+
+  const n = Array(12).fill(0);
+  const value = Array(12).fill(0);
+  items.forEach((i) => {
+    if (i.y !== year || (manager && i.manager.toLowerCase() !== manager)) return;
+    n[i.m - 1] += i.n;
+    value[i.m - 1] += i.value;
+  });
+  const totalN = n.reduce((s, x) => s + x, 0);
+  const totalValue = value.reduce((s, x) => s + x, 0);
+  const monthsCounted = year === now.getFullYear() ? now.getMonth() + 1 : 12; // a running year is averaged over the months so far
+  const peak = totalValue > 0 ? value.indexOf(Math.max(...value)) : -1;
+  const rupee = (v) => '\u20b9 ' + shortInr(v);
+  const dateLabel = settings.monthlyDateColumn || 'Order Date';
+
+  return (
+    <section className="panel panel-monthly">
+      <div className="mm-top">
+        <div className="mm-filters">
+          <label className="mm-pick"><span>Year</span>
+            <select id="mm-year" value={year} onChange={(e) => setWantedYear(Number(e.target.value))}>
+              {years.length ? years.map((y) => <option key={y} value={y}>{y}</option>) : <option value={year}>{year}</option>}
+            </select>
+          </label>
+          <label className="mm-pick"><span>Manager</span>
+            <select id="mm-manager" value={manager} onChange={(e) => setWantedManager(e.target.value)}>
+              <option value="">All managers</option>
+              {managers.map(([key, name]) => <option key={key} value={key}>{titleCase(name)}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="mm-types" role="group" aria-label="Chart type">
+          <button type="button" className={'mm-type' + (mode === 'line' ? ' on' : '')} aria-pressed={mode === 'line'} onClick={() => setMode('line')}>Line</button>
+          <button type="button" className={'mm-type' + (mode === 'combo' ? ' on' : '')} aria-pressed={mode === 'combo'} onClick={() => setMode('combo')}>Combo</button>
+        </div>
+      </div>
+      <div className="mm-title">
+        <h3>Monthly Manager Performance</h3>
+        <span className="mm-sub">{year} &middot; {managerName} &middot; by {dateLabel}</span>
+      </div>
+      <div className="mm-kpis">
+        <div className="mm-kpi"><span>Total Projects</span><strong>{totalN}</strong><small>{(totalN / monthsCounted).toFixed(1)} avg / month</small></div>
+        <div className="mm-kpi" title={'\u20b9 ' + inr(totalValue)}><span>Total Project Value</span><strong>{rupee(totalValue)}</strong><small>{rupee(totalValue / monthsCounted)} avg / month</small></div>
+        <div className="mm-kpi"><span>Avg Value / Project</span><strong>{totalN ? rupee(totalValue / totalN) : '-'}</strong><small>Peak month: {peak >= 0 ? MONTHS[peak].slice(0, 3) : '-'}</small></div>
+      </div>
+      <div className="mm-chart">
+        {kit.hasChartJs() && <MonthlyChart n={n} value={value} mode={mode} year={year} />}
+        {totalN === 0 && <p className="mm-empty">No projects with an {dateLabel} in {year}{manager ? ' for ' + managerName : ''}.</p>}
       </div>
     </section>
   );
@@ -204,7 +373,8 @@ function Pie({ items, colors, picked, onPick }) {
   );
 }
 
-// Panel order matters: style.css puts the 2nd block in the wide spot (Segment bars) and the 3rd in the narrow spot (Status pie).
+// Panel order matters for style.css: 1st = PO Expiry, 2nd = Segment bars, 3rd = Status pie, 4th = Monthly Manager Performance.
+// (Each panel also has its own class, which decides where it sits in the Charts grid.)
 export default function Panels({ settings, data, selected, chosen, options, onPickStatus }) {
   const segmentColumn = ((settings.listColumns || []).find((c) => plain(c.column) === 'segment') || {}).column || 'Segment';
 
@@ -232,7 +402,7 @@ export default function Panels({ settings, data, selected, chosen, options, onPi
   return (
     <div className="panels">
       <Months settings={settings} rows={data.rows} />
-      <section className="panel">
+      <section className="panel panel-segment">
         <h3>Projects by Segment</h3>
         <p className="chart-for">
           {barItems.length ? `${barTotal} project${barTotal === 1 ? '' : 's'} in ${barItems.length} segment${barItems.length === 1 ? '' : 's'}` : 'No projects to show.'}
@@ -240,13 +410,14 @@ export default function Panels({ settings, data, selected, chosen, options, onPi
         </p>
         {barItems.length > 0 && <Bars items={barItems} fill={kit.segmentFill} picked={pickedSegment} data={data} />}
       </section>
-      <section className="panel">
+      <section className="panel panel-status">
         <h3>Procurement Status</h3>
         <p id="chart-for" className="chart-for">
           {selected ? `Selected project ${selected[settings.columns.acaRef]}: ${titleCase(pickedStatus)} (pulled out)` : `${data.count} project${data.count === 1 ? '' : 's'} selected. Click a slice to filter.`}
         </p>
         {statusItems.length > 0 ? <Pie items={statusItems} colors={statusColors} picked={pickedStatus} onPick={pick} /> : <p className="chart-for">No projects to show.</p>}
       </section>
+      <MonthlyPerformance settings={settings} data={data} />
     </div>
   );
 }

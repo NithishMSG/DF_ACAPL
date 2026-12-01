@@ -1573,3 +1573,71 @@ main.view-charts .pie.pie-side .pie-legend li { display: flex; align-items: cent
 .bar-scroll .bar-track { flex: 1 1 auto; height: 14px; background: #eef2f7; border-radius: 6px; overflow: hidden; }
 .bar-scroll .bar { display: block; height: 100%; border-radius: 6px; }
 .bar-scroll .bar-num { flex: none; font-weight: 700; min-width: 32px; text-align: right; }
+/* ================= Charts tab, v28: Monthly Manager Performance (line chart) + smaller Segment bars =================
+   Row 1: Monthly Manager Performance (wide) + Procurement Status pie
+   Row 2: PO Expiry (wide, 6 months per line) + Projects by Segment (smaller)
+   Each panel has its own class (panel-monthly, panel-status, panel-months, panel-segment), so the grid does not depend on the order. */
+main.view-charts .panels {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: minmax(410px, 1.45fr) minmax(250px, 1fr);
+  grid-template-areas:
+    "monthly monthly monthly monthly monthly monthly monthly monthly pie pie pie pie"
+    "months months months months months months months segment segment segment segment segment";
+  height: auto; margin-top: 4px;
+  min-height: min(calc(100dvh - var(--top-h, 135px) - var(--kpi-h) - 57px), 900px); /* taller screens: the rows grow; small screens: the page scrolls */
+}
+main.view-charts .panels > .panel.panel-monthly { grid-area: monthly; }
+main.view-charts .panels > .panel.panel-status { grid-area: pie; }
+main.view-charts .panels > .panel.panel-months { grid-area: months; border-top-color: #d97706; }
+main.view-charts .panels > .panel.panel-segment { grid-area: segment; }
+
+/* PO Expiry in the narrower box: two lines of six months */
+main.view-charts .panel-months .month-list { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+main.view-charts .panel-months .month-cell { min-height: 62px; border-radius: 10px; }
+main.view-charts .panel-months .month-count { font-size: 20px; }
+main.view-charts .panel-months .chart-for { margin: 6px 0 8px; }
+
+/* Monthly Manager Performance */
+.panel-monthly { gap: 10px; }
+.mm-top { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; padding: 8px 10px; background: #f1f5f9; border-radius: 12px; }
+.mm-filters { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.mm-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #64748b; }
+.mm-pick select { height: 32px; max-width: 190px; padding: 0 28px 0 12px; border: 1px solid #dbe3ee; border-radius: 999px; background-color: #ffffff; font-size: 13px; font-weight: 600; color: #0f172a; cursor: pointer; }
+.mm-pick select:focus-visible, .mm-type:focus-visible { outline: 2px solid #1e3a8a; outline-offset: 2px; }
+.mm-types { display: inline-flex; gap: 3px; padding: 3px; background: #ffffff; border: 1px solid #dbe3ee; border-radius: 999px; }
+.mm-type { height: 28px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; font-size: 12.5px; font-weight: 600; color: #475569; cursor: pointer; }
+.mm-type:hover { background: #eef2f7; }
+.mm-type.on, .mm-type.on:hover { background: #1e3a8a; color: #ffffff; }
+.mm-title { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+main.view-charts .panels .mm-title h3 { margin: 0; padding: 0; border: 0; font-size: 16px; }
+.mm-sub { font-size: 12.5px; color: #64748b; }
+.mm-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mm-kpi { display: flex; flex-direction: column; gap: 1px; padding: 8px 14px 9px; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 12px; min-width: 0; }
+.mm-kpi span { font-size: 11.5px; font-weight: 600; color: #64748b; }
+.mm-kpi strong { font-size: 22px; line-height: 1.2; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-kpi small { font-size: 11.5px; font-style: italic; color: #64748b; }
+.mm-chart { position: relative; flex: 1 1 0; min-height: 190px; }
+.mm-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 20px; text-align: center; font-size: 13px; color: #64748b; background: rgba(255, 255, 255, 0.72); }
+
+@media (max-width: 1100px) {
+  main.view-charts .panels { grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "monthly" "pie" "months" "segment"; min-height: 0; }
+  main.view-charts .panels .panel.panel-monthly { min-height: 520px; }
+  main.view-charts .panels .panel.panel-status { min-height: 380px; }
+  main.view-charts .panels .panel.panel-segment { min-height: 320px; }
+}
+@media (max-width: 700px) { .mm-kpis { grid-template-columns: 1fr; } }
+
+/* v28 polish: PO Expiry title on the left and tiles fill the box; narrow Procurement Status box = pie on top, legend below */
+main.view-charts .panel-months .month-head { justify-content: flex-start; }
+main.view-charts .panel-months .month-head select { margin-left: auto; }
+main.view-charts .panel-months .month-list { flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(62px, 1fr); }
+main.view-charts .panel-status { container-type: inline-size; }
+@container (max-width: 440px) {
+  main.view-charts .pie.has-canvas.pie-side { flex-direction: column; gap: 6px; }
+  main.view-charts .pie.pie-side .pie-canvas { flex: 1 1 0; width: 100%; min-height: 150px; }
+  main.view-charts .pie.has-canvas.pie-side .pie-legend {
+    flex: 0 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; max-height: 92px;
+    padding: 6px 4px 0; border-left: 0; border-top: 1px solid #eef2f7;
+  }
+}
+@container (max-width: 440px) { main.view-charts .pie.pie-side .pie-count { display: none; } }

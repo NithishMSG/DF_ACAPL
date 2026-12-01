@@ -82,6 +82,7 @@ function combinedSource() {
     ...(config.billedColumn ? [config.billedColumn] : []), // only used by "computed" columns
     ...listColumns.filter((c) => !c.computed).map((c) => c.column),
     ...extraColumns.map((c) => c.column),
+    ...(config.monthlyDateColumn ? [config.monthlyDateColumn] : []), // the date of the Charts tab line chart
   ];
   const cols = [...new Set(names)].filter((n) => n !== columns.year).map(columnSql).join(', ');
   const extra = computedSql(); // e.g. , CASE WHEN ... END AS `billed_value`
@@ -211,11 +212,20 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
   const segmentSql =
     `SELECT COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') AS segment, COUNT(*) AS n ` +
     `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') ORDER BY n DESC`;
-  const [[rows], [sums], [statuses], [segments]] = await Promise.all([
+  // Charts tab line chart: projects and Order Amt. per Project Manager per month (month of config.js monthlyDateColumn).
+  // Only the page needs it (rowLimit is the normal limit); the Excel download asks for far more rows and skips it.
+  const monthly = config.monthlyDateColumn && rowLimit <= maxRows;
+  const mgCol = q(columns.incharge);
+  const dtCol = q(config.monthlyDateColumn || columns.expiry);
+  const monthlySql =
+    `SELECT COALESCE(NULLIF(TRIM(${mgCol}), ''), 'Not set') AS manager, DATE_FORMAT(${dtCol}, '%Y-%m') AS ym, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
+    `FROM ${source} ${where ? where + ' AND' : 'WHERE'} ${dtCol} IS NOT NULL GROUP BY manager, ym`;
+  const [[rows], [sums], [statuses], [segments], [months]] = await Promise.all([
     pool.query(rowsSql, params),
     pool.query(sumSql, params),
     pool.query(statusSql, params),
     pool.query(segmentSql, params),
+    monthly ? pool.query(monthlySql, params) : Promise.resolve([[]]),
   ]);
   const totals = {};
   moneyColumns.forEach((c, i) => { totals[c] = Number(sums[0]['t' + i]) || 0; });
@@ -226,6 +236,7 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
     totals, // { value_inr: ..., billed_value: ..., unbilled_value: ... }
     statusCounts: groupStatuses(statuses),
     segmentCounts: segments.map((s) => ({ segment: String(s.segment), n: Number(s.n) })),
+    monthlyCounts: monthly ? months.filter((m) => m.ym).map((m) => ({ manager: String(m.manager), ym: String(m.ym), n: Number(m.n), value: Number(m.value) || 0 })) : undefined,
   };
 }
 

@@ -91,7 +91,7 @@ app.use(express.json({ limit: '5mb' }));
 
 // 2) API: which columns the main table should show.
 app.get('/api/config', (req, res) => {
-  res.json({ years: config.yearTables.map((t) => t.year), listColumns: config.listColumns, exportExtraColumns: config.exportExtraColumns, fullColumns: config.fullColumns, columns: config.columns, totalColumn: config.totalColumn, statusColumn: config.statusColumn, statusBars: config.statusBars, maxRows: config.maxRows, hideFields: config.hideFields || [] });
+  res.json({ years: config.yearTables.map((t) => t.year), listColumns: config.listColumns, exportExtraColumns: config.exportExtraColumns, fullColumns: config.fullColumns, columns: config.columns, monthlyDateColumn: config.monthlyDateColumn, totalColumn: config.totalColumn, statusColumn: config.statusColumn, statusBars: config.statusBars, maxRows: config.maxRows, hideFields: config.hideFields || [] });
 });
 
 // 3) API: the dropdown options, taken from the database.

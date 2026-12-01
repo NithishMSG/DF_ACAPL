@@ -33,16 +33,16 @@ module.exports = {
     incharge: 'Project Manager',   // the Project Manager filter
     customer: 'Customer Name',     // the Customer Name filter
     expiry: 'Due Date',            // the Due Date filter and the PO Expiry chart
-    acaRef: 'Job-Code No.',        // e.g. ACAPL/78/14-15
+    acaRef: 'Job_Code_No',        // e.g. ACAPL/78/14-15
   },
 
   // Columns shown in the main table, left to right. width is the column width in pixels.
   // type: 'money' shows Indian number format (12,34,567) and is totalled.
   listColumns: [
-    { column: 'Job-Code No.',    label: 'Job-Code No.',    width: 124 },
+    { column: 'Job_Code_No',    label: 'Job_Code_No',    width: 124 },
     { column: 'Project Manager', label: 'Project Manager', width: 128 },
     { column: 'Customer Name',   label: 'Customer Name',   width: 112 },
-    { column: 'Job-Code Desc',   label: 'Job-Code Desc',   width: 118 },
+    { column: 'Job_Code_Desc',   label: 'Job_Code_Desc',   width: 118 },
     { column: 'Segment',         label: 'Segment',         width: 92 },
     { column: 'Order Amt.',      label: 'Order Amt.',      width: 120, type: 'money' },
     { column: 'Billed Amt.',     label: 'Billed Amt.',     width: 118, type: 'money' },
@@ -68,10 +68,13 @@ module.exports = {
   // The ONLY fields shown in the details box and in both Excel downloads, in this order.
   // Each one must be in listColumns or exportExtraColumns above.
   fullColumns: [
-    'Job-Code No.', 'Job-Code Desc', 'Customer Name', 'End User', 'Segment', 'Division', 'Job-Code Type',
+    'Job_Code_No', 'Job_Code_Desc', 'Customer Name', 'End User', 'Segment', 'Division', 'Job-Code Type',
     'Order No.', 'Order Date', 'Order Amt.', 'Billed Amt.', 'Un-Billed Amt.', 'Expired Amt.', 'Due Date',
     'Project Manager', 'Sales Exec.', 'Planning Remarks',
   ],
+
+  // The Charts tab line chart (projects and Order Amt. per Project Manager per month) counts each project in the month of this date column.
+  monthlyDateColumn: 'Order Date',
 
   // The column shown in the Procurement Status chart. Empty/NULL values show as "Not set".
   statusColumn: 'Procurement Status',
@@ -84,10 +87,10 @@ module.exports = {
   // These lines only decide which kind of box each column gets.
   // Types: 'text', 'longtext', 'money', 'number', 'date', 'choice', 'suggest'.
   entryFields: {
-    'Job-Code No.':       { type: 'text' },
+    'Job_Code_No':       { type: 'text' },
     'Project Manager':    { type: 'suggest', from: 'incharge' },
     'Customer Name':      { type: 'suggest', from: 'customer' },
-    'Job-Code Desc':      { type: 'longtext' },
+    'Job_Code_Desc':      { type: 'longtext' },
     'Order Amt.':         { type: 'money' },
     'Billed Amt.':        { type: 'money' },
     'Un-Billed Amt.':     { type: 'money' },

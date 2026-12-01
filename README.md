@@ -14,10 +14,11 @@ The data now comes from ONE table that holds all the years. The app does not rea
   - **Full details:** click a row to see 17 fields (Job-Code No., Job-Code Desc, Customer Name, End User, Segment, Division, Job-Code Type, Order No., Order Date, Order Amt., Billed Amt., Un-Billed Amt., Expired Amt., Due Date, Project Manager, Sales Exec., Planning Remarks) and a Billing Progress bar. Empty fields are left out. The **Edit** button opens the project in the Entry tab.
   - **Download** button at the bottom right under the table (see Excel downloads).
 - **Billed and Un-Billed fill each other.** When one of the two is empty and the Order Amt. and the other one are there: Un-Billed = Order - Billed, and Billed = Order - Un-Billed (never below 0). An amount that is stored is never changed, and when both are empty they stay empty. This is used everywhere (table, totals, summary, amount filter, details, Excel, Custom tab). Your data in MySQL is not changed. To switch it off add `fillAmounts: false` to `config.js`.
-- **Charts tab** (right after the Projects tab): it shows the same filters on the left, and the three charts follow them. They are drawn with [Chart.js](https://www.chartjs.org).
-  - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted).
-  - **Projects by Segment:** one bar for every Segment, biggest first. The box scrolls when there are many. Point at a bar for its count and percentage.
+- **Charts tab** (right after the Projects tab): it shows the same filters on the left, and the four charts follow them. They are drawn with [Chart.js](https://www.chartjs.org). On a small screen the page scrolls.
+  - **Monthly Manager Performance** (big chart, top left): a line chart of the **number of projects** and the **project value (Order Amt.)** for each month of one year. The block header has a **Year** list and a **Manager** list (All managers or one Project Manager), and a **Line / Combo** switch (Combo = value as bars + projects as a line). Three cards above the chart show Total Projects, Total Project Value, and Avg Value / Project with the peak month. Each project is counted in the month of its **Order Date** (`monthlyDateColumn` in `config.js`).
   - **Procurement Status:** a pie chart. Point at a slice or a legend line for the count and percentage. **Click a slice (or its legend line) to filter by that status**; click it again to remove the filter.
+  - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted).
+  - **Projects by Segment** (smaller bars): one bar for every Segment, biggest first. The box scrolls when there are many. Point at a bar for its count and percentage.
   - A project you selected on the Projects tab is outlined (its Segment bar) and pulled out (its status slice).
 - **Excel downloads** (a Save window opens first: type a new file name and click **Browse and save...** to choose the folder in Chrome or Edge; other browsers save to the Downloads folder):
   - the whole filtered table (the Download button under the table),
@@ -74,6 +75,7 @@ The table keeps its amounts and dates as text and has no Year column, so the app
    - `columns`: which column is the Project Manager, Customer Name, Due Date and Job-Code No.
    - `listColumns`: the 8 table columns and their widths (`type: 'money'` columns are totalled).
    - `exportExtraColumns` and `fullColumns`: the 17 fields of the details box and the downloads, in order.
+   - `monthlyDateColumn`: the date column the Monthly Manager Performance chart counts projects by (`Order Date`).
    - `statusColumn` and `statusBars`: the Procurement Status column and the statuses of the pie chart. Check the real values with grid 3 of `create_views.sql` and change the list if needed.
    - `entryFields`: the kind of box each column gets in the Entry tab.
 
@@ -121,7 +123,7 @@ src/                the React source code of the page
   filters.jsx       the filter column
   table.jsx         the projects table
   details.jsx       the details box
-  panels.jsx        PO Expiry months, Segment bars and the status pie (Charts tab)
+  panels.jsx        Monthly Manager Performance line chart, PO Expiry months, Segment bars and the status pie (Charts tab)
   entry.jsx         Entry tab
   custom.jsx        Custom tab
   util.js           shared helpers
