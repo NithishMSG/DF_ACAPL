@@ -76,6 +76,12 @@ function computedSql() {
 // years it looks like:
 //   SELECT '2025-26' AS `year`, `aca_ref_no`, ... FROM `backlog_2025_26`
 //   UNION ALL SELECT '2024-25' AS `year`, `aca_ref_no`, ... FROM `backlog_2024_25`
+// FAST WAY (used when config.js has `allView`): read the one big view ONCE and work out the year from the end of the
+// Job-Code No. (ACAPL/78/14-15 -> 2014-15). The 18 year views are each built on that same view, and a view with a LIMIT line is
+// rebuilt (with all its text-cleaning) every time it is mentioned, so the old way rebuilt it 18 times for every question.
+// The rows and the years are exactly the same. Remove `allView` from config.js to go back to the old way.
+const fastYears = Boolean(config.allView) && yearTables.length > 0 && yearTables.every((t) => /^20\d\d-\d\d$/.test(String(t.year)));
+
 function combinedSource() {
   const names = [
     ...Object.values(columns), config.statusColumn, config.totalColumn,
@@ -86,6 +92,11 @@ function combinedSource() {
   ];
   const cols = [...new Set(names)].filter((n) => n !== columns.year).map(columnSql).join(', ');
   const extra = computedSql(); // e.g. , CASE WHEN ... END AS `billed_value`
+  if (fastYears) {
+    const suffix = `SUBSTRING_INDEX(TRIM(${q(columns.acaRef)}), '/', -1)`;
+    const wanted = yearTables.map((t) => "'" + String(t.year).slice(2) + "'").join(', ');
+    return `(SELECT CONCAT('20', ${suffix}) AS ${q(columns.year)}, ${cols}${extra} FROM ${q(config.allView)} WHERE ${suffix} IN (${wanted})) AS combined`;
+  }
   const selects = yearTables.map((t) => {
     const label = "'" + String(t.year).replace(/'/g, "''") + "'";
     return `SELECT ${label} AS ${q(columns.year)}, ${cols}${extra} FROM ${q(t.table)}`;
@@ -485,7 +496,49 @@ async function deleteProject(pool, year, key) {
   return { ok: true };
 }
 
+// ---------------------------------------------------------------------------
+// Short memory: the same question asked again within a few seconds is answered from memory, not from MySQL.
+// config.js `cacheSeconds` (default 30; 0 = off). The memory is emptied at once after Entry adds, changes or deletes a project.
+// Data changed outside the app (an import into MySQL) shows after at most that many seconds.
+// Questions that take long are written in the black window ("[slow] ...") so you can see where the time goes.
+// ---------------------------------------------------------------------------
+const cacheMs = (config.cacheSeconds === undefined ? 30 : Math.max(0, Number(config.cacheSeconds) || 0)) * 1000;
+const memory = new Map(); // key -> { at, promise }
+const MEMORY_MAX = 80;
+
+function remember(name, args, run) {
+  const started = Date.now();
+  const timed = () => run().then((value) => {
+    const ms = Date.now() - started;
+    if (ms > 700) console.log(`[slow] ${name} took ${ms} ms`);
+    return value;
+  });
+  if (!cacheMs) return timed();
+  const key = name + '|' + JSON.stringify(args);
+  const hit = memory.get(key);
+  if (hit && Date.now() - hit.at < cacheMs) return hit.promise; // also joins a question that is still running
+  const promise = timed();
+  memory.set(key, { at: Date.now(), promise });
+  promise.catch(() => { if (memory.get(key) && memory.get(key).promise === promise) memory.delete(key); }); // never remember a failure
+  while (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value);
+  return promise;
+}
+
+// Entry changes: empty the memory so the table shows the change at once.
+async function changing(run) {
+  try { return await run(); } finally { memory.clear(); }
+}
+
 module.exports = {
-  getOptions, getProjects, getDetails, getReport,
-  getEntryColumns, loadEntry, addProject, updateProject, deleteProject,
+  getOptions: (pool, filters) => remember('getOptions', filters, () => getOptions(pool, filters)),
+  // The big Excel downloads (more rows than the page) are never remembered.
+  getProjects: (pool, filters, rowLimit) => (rowLimit && rowLimit > maxRows
+    ? getProjects(pool, filters, rowLimit)
+    : remember('getProjects', filters, () => getProjects(pool, filters, rowLimit))),
+  getDetails: (pool, year, acaRef) => remember('getDetails', [year, acaRef], () => getDetails(pool, year, acaRef)),
+  getReport,
+  getEntryColumns, loadEntry,
+  addProject: (...a) => changing(() => addProject(...a)),
+  updateProject: (...a) => changing(() => updateProject(...a)),
+  deleteProject: (...a) => changing(() => deleteProject(...a)),
 };

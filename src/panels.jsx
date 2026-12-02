@@ -17,6 +17,16 @@ const GOLD = '#d97706';
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const same = (a, b) => norm(a).toLowerCase() === norm(b).toLowerCase();
 const rupee = (v) => '\u20b9 ' + shortInr(v);
+// Short numbers for the bottom axis of the bar charts: 1500 -> 1.5K, 250000 -> 2.5 L, 30000000 -> 3 Cr (L = lakh, Cr = crore).
+const shortAxis = (v) => {
+  const n = Number(v) || 0;
+  const a = Math.abs(n);
+  const t = (x) => String(Math.round(x * 100) / 100);
+  if (a >= 1e7) return t(n / 1e7) + ' Cr';
+  if (a >= 1e5) return t(n / 1e5) + ' L';
+  if (a >= 1e3) return t(n / 1e3) + 'K';
+  return t(n);
+};
 // Long names are cut for the axis; the tooltip shows the whole name.
 const cut = (s, n = 24) => (s.length > n ? s.slice(0, n - 1) + '\u2026' : s);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -104,7 +114,12 @@ function HBar({ items, fill, money, marks, onPick, aria, pad }) {
           } },
         },
         scales: {
-          x: { beginAtZero: true, grid: { color: '#e2e8f0' }, border: { display: false, dash: [3, 4] }, ticks: { maxTicksLimit: 5, precision: 0, callback: (v) => (money ? rupee(v) : v) } },
+          x: { beginAtZero: true, grid: { color: '#e2e8f0' }, border: { display: false, dash: [3, 4] }, ticks: {
+            maxTicksLimit: 5, precision: 0, padding: 6,
+            maxRotation: 0, minRotation: 0, autoSkip: true, // straight (never slanted); a label that would not fit is skipped
+            align: 'inner', // the first and last label stay inside the chart
+            callback(v) { return this.chart.$money ? '\u20b9' + shortAxis(v) : shortAxis(v); },
+          } },
           y: { grid: { display: false }, border: { color: '#cbd5e1' }, ticks: { autoSkip: false } },
         },
       },
@@ -119,6 +134,8 @@ function HBar({ items, fill, money, marks, onPick, aria, pad }) {
     lastItems.current = items;
     c.$total = items.reduce((s, x) => s + x.v, 0);
     c.$fmt = text;
+    c.$money = money; // read by the axis labels
+    c.options.scales.x.ticks.maxTicksLimit = money ? 4 : 5; // amounts are wider than counts, so fewer labels
     c.$long = money ? (n) => '\u20b9 ' + inr(n) : (n) => plural(n, 'project');
     c.$names = items.map((x) => x.label);
     c.data.labels = items.map((x) => cut(titleCase(x.label)));
@@ -132,6 +149,104 @@ function HBar({ items, fill, money, marks, onPick, aria, pad }) {
   return (
     <div className="cx-scroll">
       <div style={{ height: items.length * BAR_ROW + 36, minHeight: '100%', position: 'relative' }}>
+        <canvas ref={canvas} role="img" aria-label={aria} />
+      </div>
+    </div>
+  );
+}
+
+// ---------- standing bars (one colour): used for Projects by Segment ----------
+// Names are written straight under the bars (long ones are cut and wrapped, the tooltip has the whole name).
+// With very many segments the box scrolls sideways instead of squeezing the bars.
+const COL_W = 62; // pixels per bar slot
+function wrapName(text) {
+  const words = titleCase(text).split(' ').map((w) => (w.length > 10 ? w.slice(0, 9) + '\u2026' : w));
+  const lines = [];
+  words.forEach((w) => {
+    const last = lines.length - 1;
+    if (last >= 0 && (lines[last] + ' ' + w).length <= 10) lines[last] += ' ' + w; else lines.push(w);
+  });
+  return lines.length > 3 ? [...lines.slice(0, 2), lines[2] + '\u2026'] : lines;
+}
+// The number written just above each bar (chart.$fmt makes the text).
+const colValueLabels = {
+  id: 'colValueLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.font = '700 11.5px ' + window.Chart.defaults.font.family;
+    ctx.fillStyle = '#0f172a';
+    chart.getDatasetMeta(0).data.forEach((bar, i) => {
+      ctx.fillText(chart.$fmt(chart.data.datasets[0].data[i]), bar.x, bar.y - 5);
+    });
+    ctx.restore();
+  },
+};
+function VBar({ items, color, money, marks, aria }) {
+  const canvas = useRef(null);
+  const chart = useRef(null);
+  const lastItems = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    kit.setupChartJs(() => { if (alive && chart.current) chart.current.update('none'); });
+    chart.current = new window.Chart(canvas.current, {
+      type: 'bar',
+      data: { labels: [], datasets: [{ data: [], borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: false, maxBarThickness: 36 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, layout: { padding: { top: 24, right: 6 } },
+        interaction: { mode: 'index', axis: 'x', intersect: false },
+        animation: kit.reduceMotion() ? false : { duration: 800, easing: 'easeOutCubic', delay: (c) => (c.type === 'data' && c.mode === 'default' ? c.dataIndex * 40 : 0) },
+        plugins: {
+          legend: { display: false },
+          tooltip: { ...kit.TOOLTIP, displayColors: false, callbacks: {
+            title: (its) => titleCase(its[0].chart.$names[its[0].dataIndex]),
+            label: (it) => { const t = it.chart.$total; return ` ${it.chart.$long(it.parsed.y)} (${pct(it.parsed.y, t)})`; },
+          } },
+        },
+        scales: {
+          x: { grid: { display: false }, border: { color: '#cbd5e1' }, ticks: { autoSkip: false, maxRotation: 0, minRotation: 0, padding: 6, font: { size: 11 } } },
+          y: { beginAtZero: true, grace: '4%', grid: { color: '#e2e8f0' }, border: { display: false, dash: [3, 4] }, ticks: {
+            maxTicksLimit: 5, precision: 0, padding: 6,
+            callback(v) { return this.chart.$money ? '\u20b9' + shortAxis(v) : shortAxis(v); },
+          } },
+        },
+      },
+      plugins: [colValueLabels],
+    });
+    return () => { alive = false; chart.current.destroy(); chart.current = null; };
+  }, []);
+
+  useEffect(() => {
+    const c = chart.current;
+    const fresh = lastItems.current !== items; // new figures animate; moving the outline does not
+    lastItems.current = items;
+    c.$total = items.reduce((s, x) => s + x.v, 0);
+    c.$money = money; // read by the axis labels
+    c.$fmt = money ? rupee : (n) => String(n);
+    c.$long = money ? (n) => '\u20b9 ' + inr(n) : (n) => plural(n, 'project');
+    c.$names = items.map((x) => x.label);
+    c.data.labels = items.map((x) => wrapName(x.label));
+    Object.assign(c.data.datasets[0], {
+      data: items.map((x) => x.v), borderColor: '#0f172a',
+      backgroundColor: (ctx) => { // a soft top-to-bottom gradient of the bar colour
+        const a = ctx.chart.chartArea;
+        if (!a) return color;
+        const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color + 'b3');
+        return g;
+      },
+      borderWidth: items.map((x) => (marks && marks.some((m) => same(m, x.label)) ? 3 : 0)),
+    });
+    c.update(fresh && !kit.reduceMotion() ? undefined : 'none');
+  });
+
+  return (
+    <div className="cx-vscroll">
+      <div style={{ position: 'relative', height: '100%', minWidth: items.length * COL_W + 56 }}>
         <canvas ref={canvas} role="img" aria-label={aria} />
       </div>
     </div>
@@ -256,7 +371,6 @@ function MonthlyPerformance({ settings, data }) {
   const totalN = n.reduce((s, x) => s + x, 0);
   const totalValue = value.reduce((s, x) => s + x, 0);
   const monthsCounted = year === now.getFullYear() ? now.getMonth() + 1 : 12; // a running year is averaged over the months so far
-  const peak = totalValue > 0 ? value.indexOf(Math.max(...value)) : -1;
   const dateLabel = settings.monthlyDateColumn || 'Order Date';
 
   const controls = (
@@ -280,7 +394,6 @@ function MonthlyPerformance({ settings, data }) {
       <div className="mm-kpis">
         <div className="mm-kpi"><span>Total Projects</span><strong>{totalN}</strong><small>{(totalN / monthsCounted).toFixed(1)} avg / month</small></div>
         <div className="mm-kpi" title={'\u20b9 ' + inr(totalValue)}><span>Total Project Value</span><strong>{rupee(totalValue)}</strong><small>{rupee(totalValue / monthsCounted)} avg / month</small></div>
-        <div className="mm-kpi"><span>Avg Value / Project</span><strong>{totalN ? rupee(totalValue / totalN) : '-'}</strong><small>Peak month: {peak >= 0 ? MONTHS[peak].slice(0, 3) : '-'}</small></div>
       </div>
       <div className="mm-chart">
         <MonthlyChart n={n} value={value} mode={mode} year={year} />
@@ -332,8 +445,8 @@ function Months({ settings, rows }) {
 }
 
 // ---------- the board ----------
-// Three cards: Monthly Manager Performance (top left), PO Expiry (below it, same width) and
-// Projects by Segment (the whole right-hand column, so it takes all the remaining space).
+// Three cards: Monthly Manager Performance (top left), Projects by Segment (below it, same width, standing bars) and
+// PO Expiry (the whole right-hand column, a vertical list of the 12 months). The places are set by style.css (v31).
 export default function Panels({ settings, data, selected, filters, options, update }) {
   const segmentColumn = ((settings.listColumns || []).find((c) => plain(c.column) === 'segment') || {}).column || 'Segment';
   const names = { value: settings.totalColumn };
@@ -366,7 +479,7 @@ export default function Panels({ settings, data, selected, filters, options, upd
       <Card cls="cx-segment" icon="bars" tone={GOLD} title="Projects by Segment" sub={`${plural(segmentTotal, 'project')} in ${plural(segmentAll.length, 'segment')}${selected ? ` | ${ref} is in ${titleCase(markSegment[0] || '')}` : ''}`}
         right={<Switch value={segmentBy} onChange={setSegmentBy} label="Count or value" options={[['count', 'Count'], ['value', 'Value']]} />}>
         {segmentItems.length
-          ? <HBar items={segmentItems} fill={kit.barFill(NAVY)} money={segmentBy === 'value'} marks={markSegment} pad={segmentBy === 'value' ? 124 : 76} aria="Projects per segment" />
+          ? <VBar items={segmentItems} color={NAVY} money={segmentBy === 'value'} marks={markSegment} aria="Projects per segment" />
           : none('No projects to show.')}
       </Card>
     </div>

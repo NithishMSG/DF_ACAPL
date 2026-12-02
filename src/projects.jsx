@@ -45,7 +45,9 @@ function useProjects(settings, dataVersion) {
         const wrong = body.expiryFrom && body.expiryTo && body.expiryFrom > body.expiryTo ? `${due} "from" is after "to". Please correct the dates.`
           : body.amountMin !== '' && body.amountMax !== '' && Number(body.amountMin) > Number(body.amountMax) ? 'Amount "From" is bigger than "To". Please correct the amounts.' : '';
         if (wrong) { setData({ ...NOTHING }); setError(wrong); setLoading(false); return; }
-        const fresh = await postJSON('/api/options', body);
+        // Both answers are asked for at the same time (before: one after the other). If a ticked value turns out to be
+        // impossible, the data answer is thrown away below and asked for again, exactly as before.
+        const [fresh, result] = await Promise.all([postJSON('/api/options', body), postJSON('/api/projects', body)]);
         if (stale) return;
         setOptions(fresh);
         // Drop any ticked value that is no longer possible; this starts one more round.
@@ -55,8 +57,6 @@ function useProjects(settings, dataVersion) {
           if (kept.length !== filters[key].length) pruned[key] = kept;
         });
         if (Object.keys(pruned).length) { setFilters((f) => ({ ...f, ...pruned })); return; }
-        const result = await postJSON('/api/projects', body);
-        if (stale) return;
         setData(result); setError(''); setLoading(false);
       } catch (err) {
         if (!stale) { setError('Could not load data: ' + err.message); setLoading(false); }

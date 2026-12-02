@@ -3,6 +3,11 @@
 // Names must match your tables and columns EXACTLY.
 // ---------------------------------------------------------------
 module.exports = {
+  // SPEED. allView = the one big view made by create_views.sql. With it, every question reads the table ONCE instead of once per year view.
+  // Remove this line to go back to the old way. cacheSeconds = how long the same question is answered from memory (0 = off).
+  allView: 'v_all_projects',
+  cacheSeconds: 30,
+
   // One line per year. These are the VIEWS made by create_views.sql, not your table itself.
   // When a new financial year starts, add one view in MySQL and one line here.
   yearTables: [
