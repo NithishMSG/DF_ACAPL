@@ -5,6 +5,7 @@ import { getJSON } from './util';
 import ProjectsView from './projects';
 import EntryView from './entry';
 import CustomView from './custom';
+import { setupHoverTips } from './hovertip';
 
 // Its own component, so the ticking clock redraws only itself.
 function Clock() {
@@ -75,4 +76,5 @@ function App() {
   );
 }
 
+setupHoverTips(); // full-text popup for any text that is cut with "..."
 createRoot(document.getElementById('root')).render(<App />);

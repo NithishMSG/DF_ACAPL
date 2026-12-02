@@ -51,7 +51,8 @@ function LockCard({ active, message, setMessage, onUnlock }) {
 }
 
 // ---------- Billed / Unbilled fill ----------
-// Value + Billed fill the Unbilled box (Value - Billed); Value + Unbilled fill the Billed box (Value - Unbilled).
+// Value + Billed fill the Unbilled box (Value - Billed); Value + Unbilled fill the Billed box (Value - Unbilled);
+// Billed + Unbilled fill the Value box (Billed + Unbilled). Any two of the three are enough.
 // A box the person typed is never changed; a box that was filled automatically follows the others until it is typed in.
 const MONEY_OK = /^\d+(\.\d{1,2})?$/;
 function amountNames(settings) {
@@ -69,9 +70,12 @@ function refillAmounts(next, auto, names, present) {
   const ok = (n) => MONEY_OK.test(String(next[n] || '').trim());
   const put = (n, x) => { next[n] = x; if (x === '') auto.delete(n); else auto.add(n); };
   const diff = (a, c) => String(Math.max(0, Math.round((Number(a) - Number(c)) * 100) / 100));
-  if (ok(v) && typed(b) && ok(b) && !typed(u)) put(u, diff(next[v], next[b]));
-  else if (ok(v) && typed(u) && ok(u) && !typed(b)) put(b, diff(next[v], next[u]));
-  else [b, u].forEach((n) => { if (auto.has(n)) put(n, ''); }); // nothing to work from: remove stale automatic values
+  const sum = (x, y) => String(Math.round((Number(x) + Number(y)) * 100) / 100);
+  // Any two of the three amounts fill the third one: Order + Billed -> Un-billed, Order + Un-billed -> Billed, Billed + Un-billed -> Order.
+  if (typed(v) && ok(v) && typed(b) && ok(b) && !typed(u)) put(u, diff(next[v], next[b]));
+  else if (typed(v) && ok(v) && typed(u) && ok(u) && !typed(b)) put(b, diff(next[v], next[u]));
+  else if (typed(b) && ok(b) && typed(u) && ok(u) && !typed(v)) put(v, sum(next[b], next[u]));
+  else [v, b, u].forEach((n) => { if (auto.has(n)) put(n, ''); }); // nothing to work from: remove stale automatic values
 }
 
 const toInput = (col, value) => {

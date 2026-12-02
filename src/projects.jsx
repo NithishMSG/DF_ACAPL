@@ -8,7 +8,7 @@ import Details, { DownloadIcon } from './details';
 import Panels from './panels';
 
 const emptyFilters = (settings) => ({
-  acaRef: [], year: [], incharge: [], customer: [], procStatus: [], expiryFrom: '', expiryTo: '',
+  acaRef: [], year: [], incharge: [], customer: [], procStatus: [], segment: [], expiryFrom: '', expiryTo: '',
   amountColumn: (settings.listColumns.find((c) => c.type === 'money') || {}).column || '', amountMin: '', amountMax: '',
 });
 const NO_WORDS = [];
@@ -213,7 +213,7 @@ export default function ProjectsView({ settings, active, view, dataVersion, onEd
         {view === 'charts' && (
           <>
             {error && <p id="status" role="status" className="error">{error}</p>}
-            <Panels settings={settings} data={data} selected={selected} chosen={filters.procStatus} options={options} onPickStatus={(v) => update({ procStatus: v })} />
+            <Panels settings={settings} data={data} selected={selected} filters={filters} options={options} update={update} />
           </>
         )}
       </main>

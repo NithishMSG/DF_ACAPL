@@ -9,6 +9,7 @@ export const FILTERS = [
   { key: 'year', allText: 'All' },
   { key: 'incharge', allText: 'All' },
   { key: 'customer', allText: 'All' },
+  { key: 'segment', allText: 'All' },
   { key: 'procStatus', allText: 'All' },
 ];
 
@@ -26,6 +27,7 @@ export function filterLabels(settings) {
     year: 'Year',
     incharge: c.incharge || 'Incharge',
     customer: c.customer || 'Customer',
+    segment: c.segment || 'Segment',
     procStatus: settings.statusColumn || 'Procurement Status',
     expiry: c.expiry || 'PO Expiry Date',
   };

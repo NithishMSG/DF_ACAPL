@@ -41,6 +41,7 @@ function readFilters(body) {
     year: list(data.year),
     incharge: list(data.incharge),
     customer: list(data.customer),
+    segment: list(data.segment),
     expiryFrom: day(data.expiryFrom),
     expiryTo: day(data.expiryTo),
     acaRef: list(data.acaRef),

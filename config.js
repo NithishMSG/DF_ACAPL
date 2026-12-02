@@ -34,6 +34,7 @@ module.exports = {
     customer: 'Customer Name',     // the Customer Name filter
     expiry: 'Due Date',            // the Due Date filter and the PO Expiry chart
     acaRef: 'Job_Code_No',        // e.g. ACAPL/78/14-15
+    segment: 'Segment',           // the Segment filter
   },
 
   // Columns shown in the main table, left to right. width is the column width in pixels.
@@ -74,7 +75,8 @@ module.exports = {
   ],
 
   // The Charts tab line chart (projects and Order Amt. per Project Manager per month) counts each project in the month of this date column.
-  monthlyDateColumn: 'Order Date',
+  // 'Due Date' = the month the PO expires. Use 'Order Date' for the month it was ordered.
+  monthlyDateColumn: 'Due Date',
 
   // The column shown in the Procurement Status chart. Empty/NULL values show as "Not set".
   statusColumn: 'Procurement Status',

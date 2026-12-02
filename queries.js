@@ -12,7 +12,7 @@ const allMoney = [...listColumns, ...extraColumns].filter((c) => c.type === 'mon
 // lists values that fit the dropdowns above it. (The PO expiry date is not a dropdown: it is
 // a "from - to" date range, handled separately below.)
 // 'procStatus' (Procurement Status) is last: it is a fixed list from config.js statusBars, not a column lookup.
-const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer', 'procStatus'];
+const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer', 'segment', 'procStatus'];
 const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Wraps a table/column name in backticks so MySQL reads it as a name.
@@ -210,22 +210,33 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
   // Number of projects per Segment (empty / NULL segment counts as "Not set"). Any number of segments.
   const sgCol = q(config.segmentColumn || 'Segment');
   const segmentSql =
-    `SELECT COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') AS segment, COUNT(*) AS n ` +
+    `SELECT COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') AS segment, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
     `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') ORDER BY n DESC`;
   // Charts tab line chart: projects and Order Amt. per Project Manager per month (month of config.js monthlyDateColumn).
   // Only the page needs it (rowLimit is the normal limit); the Excel download asks for far more rows and skips it.
   const monthly = config.monthlyDateColumn && rowLimit <= maxRows;
+  // Charts tab: Order Amt., Billed and Un-billed per Project Manager (biggest 50) and the 12 biggest customers.
+  const vCol = q(config.totalColumn);
+  const sumOf = (name) => (name ? `SUM(COALESCE(${q(name)}, 0))` : '0');
+  const managerSql =
+    `SELECT COALESCE(NULLIF(TRIM(${q(columns.incharge)}), ''), 'Not set') AS label, COUNT(*) AS n, SUM(COALESCE(${vCol}, 0)) AS value, ` +
+    `${sumOf(billedCol)} AS billed, ${sumOf(unbilledCol)} AS unbilled FROM ${source} ${where} GROUP BY label ORDER BY value DESC LIMIT 50`;
+  const customerSql =
+    `SELECT COALESCE(NULLIF(TRIM(${q(columns.customer)}), ''), 'Not set') AS label, COUNT(*) AS n, SUM(COALESCE(${vCol}, 0)) AS value ` +
+    `FROM ${source} ${where} GROUP BY label ORDER BY value DESC LIMIT 12`;
   const mgCol = q(columns.incharge);
   const dtCol = q(config.monthlyDateColumn || columns.expiry);
   const monthlySql =
     `SELECT COALESCE(NULLIF(TRIM(${mgCol}), ''), 'Not set') AS manager, DATE_FORMAT(${dtCol}, '%Y-%m') AS ym, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
     `FROM ${source} ${where ? where + ' AND' : 'WHERE'} ${dtCol} IS NOT NULL GROUP BY manager, ym`;
-  const [[rows], [sums], [statuses], [segments], [months]] = await Promise.all([
+  const [[rows], [sums], [statuses], [segments], [months], [managers], [customers]] = await Promise.all([
     pool.query(rowsSql, params),
     pool.query(sumSql, params),
     pool.query(statusSql, params),
     pool.query(segmentSql, params),
     monthly ? pool.query(monthlySql, params) : Promise.resolve([[]]),
+    monthly ? pool.query(managerSql, params) : Promise.resolve([[]]),
+    monthly ? pool.query(customerSql, params) : Promise.resolve([[]]),
   ]);
   const totals = {};
   moneyColumns.forEach((c, i) => { totals[c] = Number(sums[0]['t' + i]) || 0; });
@@ -235,7 +246,9 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
     total: totals[config.totalColumn] || 0, // Value (INR) total
     totals, // { value_inr: ..., billed_value: ..., unbilled_value: ... }
     statusCounts: groupStatuses(statuses),
-    segmentCounts: segments.map((s) => ({ segment: String(s.segment), n: Number(s.n) })),
+    segmentCounts: segments.map((s) => ({ segment: String(s.segment), n: Number(s.n), value: Number(s.value) || 0 })),
+    managerTotals: monthly ? managers.map((m) => ({ label: String(m.label), n: Number(m.n), value: Number(m.value) || 0, billed: Number(m.billed) || 0, unbilled: Number(m.unbilled) || 0 })) : undefined,
+    customerTotals: monthly ? customers.map((c) => ({ label: String(c.label), n: Number(c.n), value: Number(c.value) || 0 })) : undefined,
     monthlyCounts: monthly ? months.filter((m) => m.ym).map((m) => ({ manager: String(m.manager), ym: String(m.ym), n: Number(m.n), value: Number(m.value) || 0 })) : undefined,
   };
 }

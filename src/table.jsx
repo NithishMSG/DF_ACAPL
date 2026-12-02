@@ -1,5 +1,6 @@
 // The projects table: sorting, search highlighting, keyboard moves, full-text pop-up and the Total row.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatValue, niceText, inr } from './util';
 
 const MAX_CHARS = 13;
@@ -34,7 +35,8 @@ function Bubble({ text, box }) {
     const below = box.bottom + 4;
     setAt({ left: Math.min(Math.max(8, box.left), window.innerWidth - w - 8), top: below + h > window.innerHeight ? box.top - h - 4 : below });
   }, [text, box]);
-  return <div className="bubble" ref={ref} style={at}>{text}</div>;
+  // Drawn straight in <body>: inside the table box (which is animated) a fixed popup was shifted away from its cell.
+  return createPortal(<div className="bubble" ref={ref} style={at}>{text}</div>, document.body);
 }
 
 const RupeeIcon = () => (

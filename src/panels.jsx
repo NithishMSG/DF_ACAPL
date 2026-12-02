@@ -1,71 +1,145 @@
-// The blocks of the Charts tab: Monthly Manager Performance (line chart), PO Expiry months, Segment bars, Procurement Status pie.
+// The Charts tab: Monthly Manager Performance (line chart), Billing progress (doughnut), PO Expiry (months),
+// Projects by Segment (bars), Project Managers (stacked bars) and Top Customers (bars).
+// Click a bar or a slice to filter the whole page by it; click it again to remove the filter.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { titleCase, tidyStatus, plain, statusColor, inr, shortInr } from './util';
+import { titleCase, tidyStatus, plain, inr, shortInr } from './util';
 import * as kit from './chartkit';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SKIP_STATUSES = ['completed', 'order cancelled'];
-// One slice for EVERY segment. The server counts all matching projects; if it is an old server, the loaded rows are counted instead.
-function segmentItems(data, column) {
-  const found = new Map();
-  const add = (raw, n) => {
-    const name = String(raw ?? '').replace(/\s+/g, ' ').trim() || 'Not set';
-    const hit = found.get(name.toLowerCase());
-    if (hit) hit.value += n; else found.set(name.toLowerCase(), { label: name, value: n });
-  };
-  if (Array.isArray(data.segmentCounts)) data.segmentCounts.forEach((s) => add(s.segment, Number(s.n) || 0));
-  else data.rows.forEach((r) => add(r[column], 1));
-  return [...found.values()].filter((i) => i.value > 0).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
-}
+const NAVY = '#1e3a8a';
+const ORANGE = '#ea580c';
 
-function Months({ settings, rows }) {
-  const [wanted, setWanted] = useState(null);
-  const perYear = {};
-  rows.forEach((r) => {
-    if (SKIP_STATUSES.includes(tidyStatus(r[settings.statusColumn]).toLowerCase())) return;
-    const m = String(r[settings.columns.expiry] || '').match(/^(\d{4})-(\d{2})/);
-    if (!m || m[2] < 1 || m[2] > 12) return;
-    (perYear[m[1]] = perYear[m[1]] || Array(12).fill(0))[Number(m[2]) - 1] += 1;
-  });
-  const years = Object.keys(perYear).sort().reverse();
-  const now = new Date();
-  const thisYear = String(now.getFullYear());
-  const year = years.includes(wanted) ? wanted : years.includes(thisYear) ? thisYear : years[0] || '';
-  const counts = perYear[year] || Array(12).fill(0);
-  const most = Math.max(1, ...counts);
+
+const GOLD = '#d97706';
+
+
+const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const same = (a, b) => norm(a).toLowerCase() === norm(b).toLowerCase();
+const rupee = (v) => '\u20b9 ' + shortInr(v);
+// Long names are cut for the axis; the tooltip shows the whole name.
+const cut = (s, n = 24) => (s.length > n ? s.slice(0, n - 1) + '\u2026' : s);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const pct = (v, total) => { const x = total ? (v / total) * 100 : 0; return x > 0 && x < 1 ? '<1%' : Math.round(x) + '%'; };
+
+// ---------- the card every chart sits in ----------
+const ICONS = {
+  trend: ['M3 17l6-6 4 4 8-8', 'M15 7h6v6'],
+  billing: ['M12 3a9 9 0 1 0 9 9', 'M12 3v9h9'],
+  people: ['M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1', 'M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M20 19v-1a3 3 0 0 0-2.2-2.9', 'M15.5 4.3a3.5 3.5 0 0 1 0 6.4'],
+  building: ['M4 21V5l8-2v18', 'M12 9l8 2v10', 'M2 21h20', 'M8 8h.01', 'M8 12h.01', 'M8 16h.01'],
+  pie: ['M12 3a9 9 0 1 0 9 9h-9z', 'M14.5 2.7A9 9 0 0 1 21.3 9.5h-6.8z'],
+  bars: ['M4 20h16', 'M7 20v-7', 'M12 20V5', 'M17 20v-10'],
+  calendar: ['M3.5 6.5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z', 'M3.5 10h17', 'M8 3v3', 'M16 3v3'],
+};
+
+function Card({ cls, icon, tone, title, sub, right, children }) {
   return (
-    <section className="panel panel-months">
-      <h3 className="month-head">
-        <span>PO Expiry in</span>
-        <select id="expiry-year" aria-label="Year of PO expiry" value={year} onChange={(e) => setWanted(e.target.value)}>
-          {years.length ? years.map((y) => <option key={y}>{y}</option>) : <option value="">No data</option>}
-        </select>
-      </h3>
-      <p className="chart-for">Completed and cancelled projects are not counted.</p>
-      <div id="month-list" className="month-list">
-        {MONTHS.map((name, i) => {
-          const past = Number(year) < now.getFullYear() || (year === thisYear && i < now.getMonth());
-          const cls = 'month-cell' + (counts[i] ? ' has' : '') + (counts[i] && past ? ' past' : '') + (year === thisYear && i === now.getMonth() ? ' current' : '');
-          return (
-            <div key={name} className={cls} style={{ '--fill': counts[i] / most }} title={`${name}: ${counts[i]} PO${counts[i] === 1 ? '' : 's'} expiring`}>
-              <span className="month-name">{name.slice(0, 3)}</span>
-              <span className="month-count">{counts[i]}</span>
-            </div>
-          );
-        })}
-      </div>
+    <section className={'cx-card ' + cls} style={{ '--tone': tone }}>
+      <header className="cx-head">
+        <span className="cx-ico" aria-hidden="true"><svg viewBox="0 0 24 24">{ICONS[icon].map((d) => <path key={d} d={d} />)}</svg></span>
+        <div className="cx-titles"><h3>{title}</h3>{sub && <p>{sub}</p>}</div>
+        {right && <div className="cx-right">{right}</div>}
+      </header>
+      <div className="cx-body">{children}</div>
     </section>
   );
 }
 
-// ---------------------------------------------------------------------------------------------
-// Monthly Manager Performance: projects and Order Amt. per month, for one year and one Project Manager (or all).
-// ---------------------------------------------------------------------------------------------
-const NAVY = '#1e3a8a';
-const ORANGE = '#ea580c';
+// Two small buttons that switch between two views of the same chart.
+function Switch({ value, options, onChange, label }) {
+  return (
+    <div className="mm-types" role="group" aria-label={label}>
+      {options.map(([key, text]) => (
+        <button key={key} type="button" className={'mm-type' + (value === key ? ' on' : '')} aria-pressed={value === key} onClick={() => onChange(key)}>{text}</button>
+      ))}
+    </div>
+  );
+}
 
-// [{ manager, y, m, n, value }] = the projects of each manager in each month (month of the Order Date).
-// The server counts all matching projects; if it is an old server, the loaded rows are counted instead.
+// ---------- numbers for the charts ----------
+// Rows -> [{ label, n, value, billed, unbilled }] (used only if the server is old and sends no totals).
+function groupRows(rows, labelColumn, names) {
+  const found = new Map();
+  rows.forEach((r) => {
+    const label = norm(r[labelColumn]) || 'Not set';
+    const hit = found.get(label.toLowerCase()) || { label, n: 0, value: 0, billed: 0, unbilled: 0 };
+    hit.n += 1;
+    hit.value += Number(r[names.value]) || 0;
+    hit.billed += names.billed ? Number(r[names.billed]) || 0 : 0;
+    hit.unbilled += names.unbilled ? Number(r[names.unbilled]) || 0 : 0;
+    found.set(label.toLowerCase(), hit);
+  });
+  return [...found.values()];
+}
+
+// ---------- horizontal bars (one colour) ----------
+const BAR_ROW = 30; // pixels per bar; the box scrolls when there are more bars than fit
+function HBar({ items, fill, money, marks, onPick, aria, pad }) {
+  const canvas = useRef(null);
+  const chart = useRef(null);
+  const lastItems = useRef(null);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+  const text = (n) => (money ? rupee(n) : String(n));
+
+  useEffect(() => {
+    let alive = true;
+    kit.setupChartJs(() => { if (alive && chart.current) chart.current.update('none'); });
+    chart.current = new window.Chart(canvas.current, {
+      type: 'bar',
+      data: { labels: [], datasets: [{ data: [], borderRadius: 6, borderSkipped: false, maxBarThickness: 22 }] },
+      options: {
+        indexAxis: 'y', responsive: true, maintainAspectRatio: false, layout: { padding: { right: pad } },
+        interaction: { mode: 'index', axis: 'y', intersect: false },
+        animation: kit.reduceMotion() ? false : { duration: 800, easing: 'easeOutCubic', delay: (c) => (c.type === 'data' && c.mode === 'default' ? c.dataIndex * 40 : 0) },
+        onHover: (e, els) => { if (e.native) e.native.target.style.cursor = els.length && pickRef.current ? 'pointer' : 'default'; },
+        onClick: (e, els) => { if (els.length && pickRef.current) pickRef.current(chart.current.$names[els[0].index]); },
+        plugins: {
+          legend: { display: false },
+          tooltip: { ...kit.TOOLTIP, displayColors: false, callbacks: {
+            title: (its) => titleCase(its[0].chart.$names[its[0].dataIndex]),
+            label: (it) => { const t = it.chart.$total; return ` ${it.chart.$long(it.parsed.x)} (${pct(it.parsed.x, t)})`; },
+            footer: () => (pickRef.current ? 'Click to filter by this' : ''),
+          } },
+        },
+        scales: {
+          x: { beginAtZero: true, grid: { color: '#e2e8f0' }, border: { display: false, dash: [3, 4] }, ticks: { maxTicksLimit: 5, precision: 0, callback: (v) => (money ? rupee(v) : v) } },
+          y: { grid: { display: false }, border: { color: '#cbd5e1' }, ticks: { autoSkip: false } },
+        },
+      },
+      plugins: [kit.barTracks, kit.barValueLabels],
+    });
+    return () => { alive = false; chart.current.destroy(); chart.current = null; };
+  }, []);
+
+  useEffect(() => {
+    const c = chart.current;
+    const fresh = lastItems.current !== items; // new figures animate; moving the outline does not
+    lastItems.current = items;
+    c.$total = items.reduce((s, x) => s + x.v, 0);
+    c.$fmt = text;
+    c.$long = money ? (n) => '\u20b9 ' + inr(n) : (n) => plural(n, 'project');
+    c.$names = items.map((x) => x.label);
+    c.data.labels = items.map((x) => cut(titleCase(x.label)));
+    Object.assign(c.data.datasets[0], {
+      data: items.map((x) => x.v), backgroundColor: fill, borderColor: '#0f172a',
+      borderWidth: items.map((x) => (marks && marks.some((m) => same(m, x.label)) ? 3 : 0)),
+    });
+    c.update(fresh && !kit.reduceMotion() ? undefined : 'none');
+  });
+
+  return (
+    <div className="cx-scroll">
+      <div style={{ height: items.length * BAR_ROW + 36, minHeight: '100%', position: 'relative' }}>
+        <canvas ref={canvas} role="img" aria-label={aria} />
+      </div>
+    </div>
+  );
+}
+
+// ---------- 1. Monthly Manager Performance ----------
+// [{ manager, y, m, n, value }]: the server counts all matching projects; an old server: the loaded rows.
 function monthlyItems(data, settings) {
   if (Array.isArray(data.monthlyCounts)) {
     return data.monthlyCounts.map((c) => { const [y, m] = String(c.ym).split('-').map(Number); return { manager: c.manager, y, m, n: c.n, value: c.value }; });
@@ -75,7 +149,7 @@ function monthlyItems(data, settings) {
   data.rows.forEach((r) => {
     const d = String(r[dateColumn] || '').match(/^(\d{4})-(\d{2})/);
     if (!d) return;
-    const manager = String(r[settings.columns.incharge] ?? '').replace(/\s+/g, ' ').trim() || 'Not set';
+    const manager = norm(r[settings.columns.incharge]) || 'Not set';
     const key = manager.toLowerCase() + '|' + d[1] + d[2];
     const hit = found.get(key) || { manager, y: Number(d[1]), m: Number(d[2]), n: 0, value: 0 };
     hit.n += 1;
@@ -85,7 +159,6 @@ function monthlyItems(data, settings) {
   return [...found.values()];
 }
 
-// Chart.js canvas: "line" = two lines, "combo" = Project Value as bars + No. of Projects as a line.
 function MonthlyChart({ n, value, mode, year }) {
   const canvas = useRef(null);
   const chart = useRef(null);
@@ -138,7 +211,7 @@ function MonthlyChart({ n, value, mode, year }) {
         },
         scales: {
           x: { grid: { display: false }, border: { color: '#cbd5e1' } },
-          y: { beginAtZero: true, position: 'left', grid: { color: '#e2e8f0' }, border: { display: false }, ticks: { maxTicksLimit: 6, callback: (v) => '\u20b9 ' + shortInr(v) } },
+          y: { beginAtZero: true, position: 'left', grid: { color: '#e2e8f0' }, border: { display: false }, ticks: { maxTicksLimit: 6, callback: (v) => rupee(v) } },
           y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, border: { display: false }, ticks: { precision: 0, maxTicksLimit: 6 } },
         },
       },
@@ -163,9 +236,7 @@ function MonthlyPerformance({ settings, data }) {
   const [mode, setMode] = useState('line');
   const items = useMemo(() => monthlyItems(data, settings), [data, settings]);
   const now = new Date();
-
   const years = useMemo(() => [...new Set(items.map((i) => i.y))].sort((a, b) => b - a), [items]);
-  // [[lowercase name, shown name]] sorted by name
   const managers = useMemo(() => {
     const seen = new Map();
     items.forEach((i) => { if (!seen.has(i.manager.toLowerCase())) seen.set(i.manager.toLowerCase(), i.manager); });
@@ -186,238 +257,118 @@ function MonthlyPerformance({ settings, data }) {
   const totalValue = value.reduce((s, x) => s + x, 0);
   const monthsCounted = year === now.getFullYear() ? now.getMonth() + 1 : 12; // a running year is averaged over the months so far
   const peak = totalValue > 0 ? value.indexOf(Math.max(...value)) : -1;
-  const rupee = (v) => '\u20b9 ' + shortInr(v);
   const dateLabel = settings.monthlyDateColumn || 'Order Date';
 
+  const controls = (
+    <>
+      <label className="mm-pick"><span>Year</span>
+        <select id="mm-year" value={year} onChange={(e) => setWantedYear(Number(e.target.value))}>
+          {years.length ? years.map((y) => <option key={y} value={y}>{y}</option>) : <option value={year}>{year}</option>}
+        </select>
+      </label>
+      <label className="mm-pick"><span>Manager</span>
+        <select id="mm-manager" value={manager} onChange={(e) => setWantedManager(e.target.value)}>
+          <option value="">All managers</option>
+          {managers.map(([key, name]) => <option key={key} value={key}>{titleCase(name)}</option>)}
+        </select>
+      </label>
+      <Switch value={mode} onChange={setMode} label="Chart type" options={[['line', 'Line'], ['combo', 'Combo']]} />
+    </>
+  );
   return (
-    <section className="panel panel-monthly">
-      <div className="mm-top">
-        <div className="mm-filters">
-          <label className="mm-pick"><span>Year</span>
-            <select id="mm-year" value={year} onChange={(e) => setWantedYear(Number(e.target.value))}>
-              {years.length ? years.map((y) => <option key={y} value={y}>{y}</option>) : <option value={year}>{year}</option>}
-            </select>
-          </label>
-          <label className="mm-pick"><span>Manager</span>
-            <select id="mm-manager" value={manager} onChange={(e) => setWantedManager(e.target.value)}>
-              <option value="">All managers</option>
-              {managers.map(([key, name]) => <option key={key} value={key}>{titleCase(name)}</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="mm-types" role="group" aria-label="Chart type">
-          <button type="button" className={'mm-type' + (mode === 'line' ? ' on' : '')} aria-pressed={mode === 'line'} onClick={() => setMode('line')}>Line</button>
-          <button type="button" className={'mm-type' + (mode === 'combo' ? ' on' : '')} aria-pressed={mode === 'combo'} onClick={() => setMode('combo')}>Combo</button>
-        </div>
-      </div>
-      <div className="mm-title">
-        <h3>Monthly Manager Performance</h3>
-        <span className="mm-sub">{year} &middot; {managerName} &middot; by {dateLabel}</span>
-      </div>
+    <Card cls="cx-monthly" icon="trend" tone={NAVY} title="Monthly Manager Performance" sub={`${year} \u00b7 ${managerName} \u00b7 by ${dateLabel}`} right={controls}>
       <div className="mm-kpis">
         <div className="mm-kpi"><span>Total Projects</span><strong>{totalN}</strong><small>{(totalN / monthsCounted).toFixed(1)} avg / month</small></div>
         <div className="mm-kpi" title={'\u20b9 ' + inr(totalValue)}><span>Total Project Value</span><strong>{rupee(totalValue)}</strong><small>{rupee(totalValue / monthsCounted)} avg / month</small></div>
         <div className="mm-kpi"><span>Avg Value / Project</span><strong>{totalN ? rupee(totalValue / totalN) : '-'}</strong><small>Peak month: {peak >= 0 ? MONTHS[peak].slice(0, 3) : '-'}</small></div>
       </div>
       <div className="mm-chart">
-        {kit.hasChartJs() && <MonthlyChart n={n} value={value} mode={mode} year={year} />}
-        {totalN === 0 && <p className="mm-empty">No projects with an {dateLabel} in {year}{manager ? ' for ' + managerName : ''}.</p>}
+        <MonthlyChart n={n} value={value} mode={mode} year={year} />
+        {totalN === 0 && <p className="mm-empty">No projects found for {year}{manager ? ' (' + managerName + ')' : ''}, counted by {dateLabel}.</p>}
       </div>
-    </section>
+    </Card>
   );
 }
 
-// Horizontal bars (Chart.js draws on a canvas; React only creates the canvas and passes new numbers to it).
-// items = [{ label, n }]. Any number of bars: the box scrolls up and down when they do not fit.
-const BAR_ROW = 30; // pixels per bar
-function BarCanvas({ items, fill, picked, data }) {
-  const canvas = useRef(null);
-  const chart = useRef(null);
-  const lastData = useRef(null);
-
-  useEffect(() => {
-    let alive = true;
-    kit.setupChartJs(() => { if (alive && chart.current) chart.current.update('none'); });
-    chart.current = new window.Chart(canvas.current, {
-      type: 'bar',
-      data: { labels: [], datasets: [{ data: [], borderRadius: 6, borderSkipped: false, maxBarThickness: 22 }] },
-      options: {
-        indexAxis: 'y', responsive: true, maintainAspectRatio: false, layout: { padding: { right: 64 } },
-        interaction: { mode: 'index', axis: 'y', intersect: false },
-        animation: kit.reduceMotion() ? false : { duration: 900, easing: 'easeOutCubic', delay: (c) => (c.type === 'data' && c.mode === 'default' ? c.dataIndex * kit.BAR_STAGGER : 0) },
-        plugins: {
-          legend: { display: false },
-          tooltip: { ...kit.TOOLTIP, displayColors: false, callbacks: {
-            label: (item) => { const n = item.parsed.x; const t = item.chart.$total; return `${n} project${n === 1 ? '' : 's'} (${t ? Math.round((n / t) * 100) : 0}%)`; },
-          } },
-        },
-        scales: {
-          x: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 6 }, grid: { color: '#e2e8f0' }, border: { display: false, dash: [3, 4] } },
-          y: { grid: { display: false }, border: { color: '#cbd5e1' }, ticks: { autoSkip: false } },
-        },
-      },
-      plugins: [kit.barTracks, kit.barValueLabels],
-    });
-    return () => { alive = false; chart.current.destroy(); chart.current = null; };
-  }, []);
-
-  useEffect(() => {
-    const c = chart.current;
-    const fresh = lastData.current !== data; // new figures animate; moving the outline does not
-    lastData.current = data;
-    c.$total = items.reduce((s, x) => s + x.n, 0);
-    c.data.labels = items.map((x) => titleCase(x.label));
-    Object.assign(c.data.datasets[0], {
-      data: items.map((x) => x.n), backgroundColor: fill, borderColor: '#0f172a',
-      borderWidth: items.map((x) => (picked && x.label.toLowerCase() === picked.toLowerCase() ? 3 : 0)),
-    });
-    c.update(fresh && !kit.reduceMotion() ? undefined : 'none');
+// ---------- 7. PO Expiry months ----------
+function Months({ settings, rows }) {
+  const [wanted, setWanted] = useState(null);
+  const perYear = {};
+  rows.forEach((r) => {
+    if (SKIP_STATUSES.includes(tidyStatus(r[settings.statusColumn]).toLowerCase())) return;
+    const m = String(r[settings.columns.expiry] || '').match(/^(\d{4})-(\d{2})/);
+    if (!m || m[2] < 1 || m[2] > 12) return;
+    (perYear[m[1]] = perYear[m[1]] || Array(12).fill(0))[Number(m[2]) - 1] += 1;
   });
-
+  const years = Object.keys(perYear).sort().reverse();
+  const now = new Date();
+  const thisYear = String(now.getFullYear());
+  const year = years.includes(wanted) ? wanted : years.includes(thisYear) ? thisYear : years[0] || '';
+  const counts = perYear[year] || Array(12).fill(0);
+  const most = Math.max(1, ...counts);
+  const total = counts.reduce((s, x) => s + x, 0);
+  const select = (
+    <select id="expiry-year" className="cx-select" aria-label="Year of PO expiry" value={year} onChange={(e) => setWanted(e.target.value)}>
+      {years.length ? years.map((y) => <option key={y}>{y}</option>) : <option value="">No data</option>}
+    </select>
+  );
   return (
-    <div className="bar-scroll">
-      <div style={{ height: items.length * BAR_ROW + 40, minHeight: '100%', position: 'relative' }}>
-        <canvas ref={canvas} role="img" aria-label="Projects by segment bar chart" />
+    <Card cls="cx-expiry" icon="calendar" tone={NAVY} title="PO Expiry" sub={`${plural(total, 'PO')} in ${year || 'the year'} (completed and cancelled are not counted)`} right={select}>
+      <div id="month-list" className="cx-months">
+        {MONTHS.map((name, i) => {
+          const past = Number(year) < now.getFullYear() || (year === thisYear && i < now.getMonth());
+          const cls = 'cx-month' + (counts[i] ? ' has' : '') + (counts[i] && past ? ' past' : '') + (year === thisYear && i === now.getMonth() ? ' current' : '');
+          return (
+            <div key={name} className={cls} style={{ '--fill': counts[i] / most }} title={`${name}: ${plural(counts[i], 'PO')} expiring`}>
+              <span className="cx-month-name">{name.slice(0, 3)}</span>
+              <span className="cx-month-count">{counts[i]}</span>
+              <i />
+            </div>
+          );
+        })}
       </div>
-    </div>
+    </Card>
   );
 }
 
-// Plain bars, used only if Chart.js is not loaded.
-function PlainBars({ items }) {
-  const max = Math.max(1, ...items.map((c) => c.n));
-  return (
-    <div className="bar-scroll">
-      {items.map((c) => (
-        <div className="bar-row" key={c.label}>
-          <span className="bar-label">{titleCase(c.label)}</span>
-          <span className="bar-track"><span className="bar" style={{ width: Math.max(2, (c.n / max) * 100) + '%', background: '#1e3a8a' }} /></span>
-          <span className="bar-num">{c.n}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const pct = (v, total) => { const x = (v / total) * 100; return x > 0 && x < 1 ? '<1%' : Math.round(x) + '%'; };
-
-// items = [{ label, value }], colors = one colour per item, onPick(label) = click a slice (or its legend line).
-function Pie({ items, colors, picked, onPick }) {
-  const canvas = useRef(null);
-  const chart = useRef(null);
-  const pickRef = useRef(onPick);
-  pickRef.current = onPick;
-  const total = items.reduce((s, i) => s + i.value, 0);
-  const useCanvas = kit.hasChartJs();
-
-  useEffect(() => {
-    if (!useCanvas) return undefined;
-    let alive = true;
-    kit.setupChartJs(() => { if (alive && chart.current) chart.current.update('none'); });
-    chart.current = new window.Chart(canvas.current, {
-      type: 'pie',
-      data: { labels: items.map((i) => i.label), datasets: [{ data: items.map((i) => i.value), backgroundColor: colors, borderColor: '#ffffff', borderWidth: 3, hoverOffset: 10 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false, layout: { padding: 14 },
-        animation: kit.reduceMotion() ? false : { duration: 1000, easing: 'easeOutCubic', animateRotate: true, animateScale: true },
-        onHover: (e, els) => { if (e.native) e.native.target.style.cursor = els.length && pickRef.current ? 'pointer' : 'default'; },
-        onClick: (e, els) => { if (els.length && pickRef.current) pickRef.current(items[els[0].index].label); },
-        plugins: { legend: { display: false }, tooltip: { ...kit.TOOLTIP, callbacks: {
-          label: (it) => ` ${titleCase(it.label)}: ${it.parsed} (${pct(it.parsed, total)})`,
-          footer: () => (pickRef.current ? 'Click to filter by this status' : ''),
-        } } },
-      },
-      plugins: [kit.pieShadow, kit.pieLabels],
-    });
-    return () => { alive = false; chart.current.destroy(); chart.current = null; };
-  }, [items]);
-
-  // The selected project's status slice is pulled out a little.
-  useEffect(() => {
-    const c = chart.current;
-    if (!c) return;
-    c.data.datasets[0].offset = items.map((i) => (picked && i.label.toLowerCase() === picked.toLowerCase() ? 14 : 0));
-    c.update('none');
-  }, [items, picked]);
-
-  // Pointing at a legend line highlights that slice.
-  const point = (i) => {
-    const c = chart.current;
-    if (!c) return;
-    const active = i === null ? [] : [{ datasetIndex: 0, index: i }];
-    const arc = i === null ? { x: 0, y: 0 } : c.getDatasetMeta(0).data[i];
-    c.setActiveElements(active);
-    c.tooltip.setActiveElements(active, { x: arc.x, y: arc.y });
-    c.update('none');
-  };
-
-  let start = 0;
-  const gradient = items.map((item, i) => { const from = start; start += (item.value / total) * 100; return `${colors[i]} ${from}% ${start}%`; }).join(', ');
-  return (
-    <div id="pie-chart" className={'pie' + (useCanvas ? ' has-canvas pie-side' : '')}>
-      {useCanvas
-        ? <div className="pie-canvas"><canvas ref={canvas} role="img" aria-label="Procurement status pie chart" /></div>
-        : <div className="pie-plain" role="img" aria-label="Procurement status pie chart" style={{ background: `conic-gradient(${gradient})` }} />}
-      <ul className="pie-legend">
-        {items.map((item, i) => (
-          <li key={item.label} style={onPick ? { cursor: 'pointer' } : undefined} title={`${titleCase(item.label)}: ${item.value} (${pct(item.value, total)})`}
-            onClick={() => onPick && onPick(item.label)} onMouseEnter={() => point(i)} onMouseLeave={() => point(null)}>
-            <span className="pie-swatch" style={{ background: colors[i] }} />
-            <span className="pie-name">{titleCase(item.label)}</span>
-            <span className="pie-count">{item.value}</span>
-            <span className="pie-pct">{pct(item.value, total)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-// Panel order matters for style.css: 1st = PO Expiry, 2nd = Segment bars, 3rd = Status pie, 4th = Monthly Manager Performance.
-// (Each panel also has its own class, which decides where it sits in the Charts grid.)
-export default function Panels({ settings, data, selected, chosen, options, onPickStatus }) {
+// ---------- the board ----------
+// Three cards: Monthly Manager Performance (top left), PO Expiry (below it, same width) and
+// Projects by Segment (the whole right-hand column, so it takes all the remaining space).
+export default function Panels({ settings, data, selected, filters, options, update }) {
   const segmentColumn = ((settings.listColumns || []).find((c) => plain(c.column) === 'segment') || {}).column || 'Segment';
+  const names = { value: settings.totalColumn };
 
-  // Procurement Status -> pie slices (statuses with no project are left out).
-  const statusItems = useMemo(() => {
-    const found = {};
-    (data.statusCounts || []).forEach((c) => { found[String(c.status).toLowerCase()] = c.n; });
-    return (settings.statusBars || []).map((s) => ({ label: s, value: found[s.toLowerCase()] || 0 })).filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
-  }, [data, settings]);
-  const statusColors = useMemo(() => statusItems.map((i) => statusColor(i.label)), [statusItems]);
+  const segmentAll = useMemo(() => {
+    const list = Array.isArray(data.segmentCounts)
+      ? data.segmentCounts.map((s) => ({ label: s.segment, n: s.n, value: s.value || 0 }))
+      : groupRows(data.rows, segmentColumn, names);
+    return list.filter((s) => s.n > 0);
+  }, [data, segmentColumn, names.value]);
+  const [segmentBy, setSegmentBy] = useState('count');
+  const segmentItems = useMemo(() => segmentAll.map((s) => ({ label: s.label, v: segmentBy === 'value' ? s.value : s.n }))
+    .filter((s) => s.v > 0).sort((a, b) => b.v - a.v || a.label.localeCompare(b.label)), [segmentAll, segmentBy]);
+  const segmentTotal = segmentAll.reduce((s, x) => s + x.n, 0);
 
-  // Segment -> bars (one bar for EVERY segment, biggest first).
-  const barItems = useMemo(() => segmentItems(data, segmentColumn).map((i) => ({ label: i.label, n: i.value })), [data, segmentColumn]);
+  // The segment of the clicked project is outlined in the chart.
+  const markSegment = useMemo(() => (selected && selected[segmentColumn] != null ? [norm(selected[segmentColumn]) || 'Not set'] : []), [selected, segmentColumn]);
+  const ref = selected ? selected[settings.columns.acaRef] : '';
 
-  const pickedStatus = selected ? tidyStatus(selected[settings.statusColumn]) : null;
-  const pickedSegment = selected ? (String(selected[segmentColumn] ?? '').replace(/\s+/g, ' ').trim() || 'Not set') : null;
-  const barTotal = barItems.reduce((s, i) => s + i.n, 0);
-
-  // Click a slice to filter by that status; click it again to remove the filter.
-  const pick = (name) => {
-    const real = (options.procStatus || []).find((o) => o.toLowerCase() === name.toLowerCase());
-    if (real) onPickStatus(chosen.length === 1 && chosen[0] === real ? [] : [real]);
-  };
-  const Bars = kit.hasChartJs() ? BarCanvas : PlainBars;
+  if (!kit.hasChartJs()) {
+    return <p className="cx-nolib">The charts need Chart.js. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run npm install chart.js@4.4.7 in the project folder and restart the server.</p>;
+  }
+  const none = (text) => <p className="cx-empty">{text}</p>;
   return (
-    <div className="panels">
-      <Months settings={settings} rows={data.rows} />
-      <section className="panel panel-segment">
-        <h3>Projects by Segment</h3>
-        <p className="chart-for">
-          {barItems.length ? `${barTotal} project${barTotal === 1 ? '' : 's'} in ${barItems.length} segment${barItems.length === 1 ? '' : 's'}` : 'No projects to show.'}
-          {selected ? ` | Selected project ${selected[settings.columns.acaRef]} is in ${titleCase(pickedSegment)} (outlined)` : ''}
-        </p>
-        {barItems.length > 0 && <Bars items={barItems} fill={kit.segmentFill} picked={pickedSegment} data={data} />}
-      </section>
-      <section className="panel panel-status">
-        <h3>Procurement Status</h3>
-        <p id="chart-for" className="chart-for">
-          {selected ? `Selected project ${selected[settings.columns.acaRef]}: ${titleCase(pickedStatus)} (pulled out)` : `${data.count} project${data.count === 1 ? '' : 's'} selected. Click a slice to filter.`}
-        </p>
-        {statusItems.length > 0 ? <Pie items={statusItems} colors={statusColors} picked={pickedStatus} onPick={pick} /> : <p className="chart-for">No projects to show.</p>}
-      </section>
+    <div className="cx-board">
       <MonthlyPerformance settings={settings} data={data} />
+
+      <Months settings={settings} rows={data.rows} />
+
+      <Card cls="cx-segment" icon="bars" tone={GOLD} title="Projects by Segment" sub={`${plural(segmentTotal, 'project')} in ${plural(segmentAll.length, 'segment')}${selected ? ` | ${ref} is in ${titleCase(markSegment[0] || '')}` : ''}`}
+        right={<Switch value={segmentBy} onChange={setSegmentBy} label="Count or value" options={[['count', 'Count'], ['value', 'Value']]} />}>
+        {segmentItems.length
+          ? <HBar items={segmentItems} fill={kit.barFill(NAVY)} money={segmentBy === 'value'} marks={markSegment} pad={segmentBy === 'value' ? 124 : 76} aria="Projects per segment" />
+          : none('No projects to show.')}
+      </Card>
     </div>
   );
 }

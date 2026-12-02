@@ -44,6 +44,16 @@ export const segmentFill = (context) => {
   return g;
 };
 
+// A soft left-to-right gradient of any #rrggbb colour (bars of the Charts tab).
+export const barFill = (hex) => (context) => {
+  const area = context.chart.chartArea;
+  if (!area) return hex;
+  const g = context.chart.ctx.createLinearGradient(area.left, 0, area.right, 0);
+  g.addColorStop(0, lighten(hex, 0.45));
+  g.addColorStop(1, hex);
+  return g;
+};
+
 // A pale rounded track behind every bar, so a short bar still shows how far it could go.
 export const barTracks = {
   id: 'barTracks',
@@ -75,11 +85,12 @@ export const barValueLabels = {
       const x = bar.x + 8;
       ctx.font = '700 13px ' + window.Chart.defaults.font.family;
       ctx.fillStyle = '#0f172a';
-      const text = String(n);
+      const text = chart.$fmt ? chart.$fmt(n) : String(n); // chart.$fmt: own text for the number (for example the amount in rupees)
+      const width = ctx.measureText(text).width; // measured with the bold font, before the font changes
       ctx.fillText(text, x, bar.y);
       ctx.font = '500 11px ' + window.Chart.defaults.font.family;
       ctx.fillStyle = '#64748b';
-      ctx.fillText(pct + '%', x + ctx.measureText(text).width + 4 + (n >= 10 ? 3 : 0), bar.y);
+      ctx.fillText(pct + '%', x + width + 6, bar.y);
     });
     ctx.restore();
   },
@@ -109,6 +120,54 @@ export const pieLabels = {
       if (data[i] / total < 0.12) return;
       const p = arc.tooltipPosition();
       ctx.fillText(Math.round((data[i] / total) * 100) + '%', p.x, p.y);
+    });
+    ctx.restore();
+  },
+};
+
+// Doughnut: a big number and a small word in the hole (chart.$center = { big, small }).
+export const centerText = {
+  id: 'centerText',
+  afterDraw(chart) {
+    const c = chart.$center;
+    if (!c || !chart.chartArea) return;
+    const { left, right, top, bottom } = chart.chartArea;
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 26px ' + window.Chart.defaults.font.family;
+    ctx.fillText(c.big, x, y - 8);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 12px ' + window.Chart.defaults.font.family;
+    ctx.fillText(c.small, x, y + 14);
+    ctx.restore();
+  },
+};
+
+// Stacked horizontal bars: the total (bold) and a grey note just after the end of each stack (chart.$ends = [{ main, sub }]).
+export const stackEnds = {
+  id: 'stackEnds',
+  afterDatasetsDraw(chart) {
+    const ends = chart.$ends;
+    if (!ends) return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const last = chart.data.datasets.length - 1;
+    chart.getDatasetMeta(last).data.forEach((bar, i) => {
+      if (!ends[i]) return;
+      const x = bar.x + 8;
+      ctx.font = '700 12.5px ' + window.Chart.defaults.font.family;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(ends[i].main, x, bar.y - 6);
+      ctx.font = '500 11px ' + window.Chart.defaults.font.family;
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(ends[i].sub, x, bar.y + 7);
     });
     ctx.restore();
   },

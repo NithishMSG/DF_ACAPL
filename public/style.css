@@ -1641,3 +1641,108 @@ main.view-charts .panel-status { container-type: inline-size; }
   }
 }
 @container (max-width: 440px) { main.view-charts .pie.pie-side .pie-count { display: none; } }
+
+/* ===================== Charts tab, v29: a dashboard of seven cards =====================
+   Row 1: Monthly Manager Performance (8) + Billing progress (4)
+   Row 2: PO Expiry (8, as wide as the line chart) + Projects by Segment (4)
+   Row 3: Project Managers (6) + Top Customers (6)
+   Everything inside uses the cx- names below (the older .panel / .panels rules are not used any more). */
+.cx-board {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: minmax(440px, auto) minmax(320px, auto) minmax(340px, auto);
+  gap: 14px; margin: 4px 0 16px;
+}
+.cx-monthly { grid-column: span 8; } .cx-billing { grid-column: span 4; }
+.cx-managers, .cx-customers { grid-column: span 6; }
+.cx-expiry { grid-column: span 8; } .cx-segment { grid-column: span 4; }
+
+.cx-card {
+  --tone: #1e3a8a;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px 16px; overflow: hidden;
+  background: #ffffff; border: 1px solid #e2e8f0; border-top: 3px solid var(--tone); border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.05); animation: cx-rise 0.45s ease both;
+}
+.cx-billing { animation-delay: 0.05s; } .cx-expiry { animation-delay: 0.1s; } .cx-segment { animation-delay: 0.15s; }
+.cx-managers { animation-delay: 0.2s; } .cx-customers { animation-delay: 0.25s; }
+@keyframes cx-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cx-card { animation: none; } }
+
+.cx-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+.cx-ico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, #ffffff); }
+.cx-ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cx-titles { flex: 1 1 170px; min-width: 0; }
+.cx-titles h3 { margin: 0; padding: 0; border: 0; font-size: 15.5px; font-weight: 700; color: #0f172a; line-height: 1.25; }
+.cx-titles p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; color: #64748b; }
+.cx-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.cx-select { height: 30px; padding: 0 26px 0 12px; border: 1px solid #dbe3ee; border-radius: 999px; background-color: #ffffff; font-size: 13px; font-weight: 600; color: #0f172a; cursor: pointer; }
+.cx-body { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.cx-chart { position: relative; flex: 1 1 0; min-height: 220px; }
+.cx-scroll { position: relative; flex: 1 1 0; min-height: 180px; overflow-y: auto; overflow-x: hidden; }
+.cx-empty, .cx-nolib { margin: auto; padding: 20px; text-align: center; font-size: 13px; color: #64748b; }
+.cx-nolib { grid-column: 1 / -1; }
+
+/* Monthly Manager Performance: the cards and the chart fill the card */
+.cx-monthly .mm-chart { min-height: 210px; }
+
+/* Doughnut cards */
+.cx-donut { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.cx-donut-canvas { position: relative; flex: 1 1 0; min-height: 170px; }
+.cx-legend { list-style: none; margin: 0; padding: 4px 0 0; border-top: 1px solid #eef2f7; display: grid; gap: 1px; max-height: 140px; overflow-y: auto; }
+.cx-legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 44px; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 13px; }
+.cx-legend li.click { cursor: pointer; }
+.cx-legend li:hover { background: #f1f5f9; }
+.cx-swatch { width: 12px; height: 12px; border-radius: 4px; }
+.cx-lname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; }
+.cx-lval { font-weight: 600; color: #334155; font-variant-numeric: tabular-nums; }
+.cx-lpct { text-align: right; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+
+/* PO Expiry: 12 tiles, six in a line */
+.cx-months { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(56px, 1fr); gap: 8px; }
+.cx-month { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 7px 6px 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.cx-month:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); }
+.cx-month-name { align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #64748b; }
+.cx-month-count { font-size: 21px; font-weight: 700; line-height: 1; color: #94a3b8; font-variant-numeric: tabular-nums; }
+.cx-month i { display: block; width: 100%; height: 4px; border-radius: 99px; background: #e2e8f0; position: relative; overflow: hidden; }
+.cx-month i::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--fill, 0) * 100%); border-radius: 99px; background: linear-gradient(90deg, #f59e0b, #ea580c); }
+.cx-month.has { background: #ffffff; border-color: #cbd5e1; }
+.cx-month.has .cx-month-count { color: #0f172a; }
+.cx-month.past { background: #fef2f2; border-color: #fecaca; }
+.cx-month.past .cx-month-count { color: #b91c1c; }
+.cx-month.past i::after { background: linear-gradient(90deg, #f87171, #dc2626); }
+.cx-month.current { box-shadow: 0 0 0 2px #1e3a8a; }
+.cx-month.current .cx-month-name::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: #2563eb; vertical-align: middle; }
+
+/* Smaller screens */
+@media (max-width: 700px) { .cx-months { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1100px) {
+  .cx-board { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-rows: auto; }
+  .cx-board > .cx-card { grid-column: 1 / -1; min-height: 340px; }
+  .cx-monthly { min-height: 520px !important; }
+}
+/* v29 polish */
+.cx-legend { max-height: 176px; }
+.cx-donut-canvas { min-height: 150px; }
+
+/* ===================== Charts tab, v30: three cards =====================
+   Left column (8/12): Monthly Manager Performance on top, PO Expiry below it, both the same width.
+   Right column (4/12): Projects by Segment, as tall as both cards together (it takes all the remaining space). */
+.cx-board {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: minmax(440px, auto) minmax(320px, auto);
+  grid-template-areas: "monthly monthly monthly monthly monthly monthly monthly monthly segment segment segment segment"
+                       "expiry  expiry  expiry  expiry  expiry  expiry  expiry  expiry  segment segment segment segment";
+}
+.cx-monthly { grid-area: monthly; }
+.cx-expiry { grid-area: expiry; }
+.cx-segment { grid-area: segment; }
+@media (max-width: 1100px) {
+  .cx-board { grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "monthly" "expiry" "segment"; }
+  .cx-board > .cx-card { grid-area: auto; }
+  .cx-segment { min-height: 420px; }
+}
+
+/* Hover popup for text that is cut with "..." (src/hovertip.js) */
+.hover-tip {
+  position: fixed; z-index: 10000; display: none; max-width: min(420px, calc(100vw - 16px)); padding: 7px 10px;
+  background: #1e293b; color: #ffffff; border-radius: 8px; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+  font-size: 13px; line-height: 1.4; font-weight: 500; text-transform: none; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
+}
