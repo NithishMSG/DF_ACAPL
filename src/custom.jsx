@@ -6,7 +6,7 @@ import { DownloadIcon } from './details';
 
 const EXAMPLES = ['customer, value and billed of tata', 'incharge and unbilled value expiring next month', 'all columns of completed projects', 'customer, po expiry date for FY 2025-26 with value above 50 lakhs'];
 // Ideas shown under the newest report: each one is a follow-up that changes only part of that report.
-const FOLLOW_UPS = ['only completed ones', 'add billed and unbilled', 'expiring next month', 'value above 50 lakhs'];
+const FOLLOW_UPS = ['only completed ones', 'first two columns', 'add billed and unbilled', 'expiring next month', 'value above 50 lakhs'];
 const HISTORY_KEY = 'acapl_custom_history';
 const HISTORY_MAX = 12;
 
@@ -162,7 +162,7 @@ export default function CustomView({ active }) {
       </aside>
       <section className="custom-card">
         <h3>Custom report</h3>
-        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns. After a report you can ask follow-up questions in the same chat, for example: <em>only completed</em>, <em>add billed</em>, <em>now for JSW</em>, <em>remove billed</em>.</p>
+        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns. After a report you can ask follow-up questions in the same chat, for example: <em>only completed</em>, <em>add billed</em>, <em>now for JSW</em>, <em>remove billed</em>, <em>just the first two columns</em>, <em>remove the last column</em>.</p>
         <div id="custom-chat" className="chat" role="log" aria-live="polite" ref={chat}>
           <div className="chat-msg bot">
             <p className="chat-line">Tell me which columns you want and which projects. I will make a report with just those columns. Try one of these:</p>
@@ -188,7 +188,7 @@ export default function CustomView({ active }) {
           ))}
         </div>
         <form id="custom-form" className="chat-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-          <input ref={input} id="custom-input" type="text" maxLength={500} placeholder={lastReport(messages) ? 'Follow-up, for example: only completed, add billed, now for JSW' : 'Example: incharge and unbilled value expiring next month'} aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+          <input ref={input} id="custom-input" type="text" maxLength={500} placeholder={lastReport(messages) ? 'Follow-up, for example: first two columns, only completed, add billed, now for JSW' : 'Example: incharge and unbilled value expiring next month'} aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
           <button id="custom-send" className="btn" type="submit" disabled={busy}>Send</button>
           <button id="custom-clear" className="btn btn-light" type="button" title="Remove the messages on this page" onClick={clearChat} disabled={busy}>Clear chat</button>
         </form>

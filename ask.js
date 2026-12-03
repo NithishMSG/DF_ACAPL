@@ -823,7 +823,7 @@ const hasAnyFilter = (f) => ['acaRef', 'year', 'incharge', 'customer', 'procStat
 // value of tata", "start over") is read on its own, as before.
 // ---------------------------------------------------------------------------------
 const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer', 'procStatus'];
-const FOLLOW_HELP = 'I could not tell what to change in the report above. Try: "only completed", "add billed", "now for JSW", "also SAIL", "expiring next month", "remove billed", or "any status".';
+const FOLLOW_HELP = 'I could not tell what to change in the report above. Try: "only completed", "add billed", "now for JSW", "first two columns", "remove the last column", "expiring next month", or "any status".';
 
 // The report on screen, checked: only known columns, real-looking filters.
 function cleanPrevious(previous) {
@@ -864,10 +864,74 @@ function describe(columns, filters) {
   return `Columns: ${columns.map((c) => c.label).join(', ')} | ${f.empty ? 'No filter (all projects)' : f.summary}`;
 }
 
+// ---- POSITION words for columns: "first two columns", "last column", "2nd and 3rd column", "columns 2 to 4", "remove the first column" ----
+const POS_NUMS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const POS_ORD = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+const posNum = (w) => (/^\d+$/.test(w) ? Number(w) : POS_NUMS[w]);
+// Finds a position phrase in the text. Returns { start, end, remove, spec } or null (spec: first n | last n | list of places | range).
+function parsePositional(text) {
+  const t = String(text || '').toLowerCase();
+  const NUM = '(\\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)';
+  const COL = '(?:columns?|cols?|fields?)';
+  let m;
+  let spec = null;
+  const ORDW = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|\\d+(?:st|nd|rd|th))';
+  const several = new RegExp(`\\b${ORDW}\\s*(?:,|and|&)\\s*(?:the\\s+)?${ORDW}\\b`).test(t); // "first and last column": a list of places
+  if (!several && (m = new RegExp(`\\b(first|top|initial|leftmost|last|final|bottom|rightmost)\\s+(?:${NUM}\\s*${COL}\\b|${COL}\\b|${NUM}(?=\\s*$|\\s*[.,!?;]|\\s+(?:and|for|of|only|alone)\\b))`).exec(t))) {
+    const dir = /^(first|top|initial|leftmost)$/.test(m[1]) ? 'first' : 'last';
+    spec = { type: dir, n: m[2] ? posNum(m[2]) || 1 : m[3] ? posNum(m[3]) || 1 : 1 };
+  } else if ((m = new RegExp(`\\b${COL}\\s*(?:no\\.?|number|#)?\\s*(\\d+)\\s*(?:to|-|through|till|until)\\s*(\\d+)\\b`).exec(t)) || (m = new RegExp(`\\b(\\d+)\\s*(?:to|-|through|till|until)\\s*(\\d+)\\s*${COL}\\b`).exec(t))) {
+    spec = { type: 'range', from: Number(m[1]), to: Number(m[2]) };
+  } else if (new RegExp(`\\b${COL}\\b`).test(t)) {
+    const places = [];
+    let first = -1;
+    let last = -1;
+    const re = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|(\d+)(?:st|nd|rd|th))\b|\bcolumns?\s*(?:no\.?|number|#)?\s*(\d+)\b/g;
+    let x;
+    while ((x = re.exec(t))) {
+      if (first < 0) first = x.index;
+      last = x.index + x[0].length;
+      places.push(x[3] ? Number(x[3]) : x[2] ? Number(x[2]) : /^(last|final)$/.test(x[1]) ? -1 : POS_ORD[x[1]]);
+    }
+    if (places.length) { m = { index: first, 0: t.slice(first, last) }; spec = { type: 'list', places }; }
+  }
+  if (!spec) return null;
+  // the word "columns" right after the match belongs to the phrase
+  let start = m.index;
+  let end = m.index + m[0].length;
+  const tail = /^\s*(?:columns?|cols?|fields?)\b/.exec(t.slice(end));
+  if (tail) end += tail[0].length;
+  const before = t.slice(0, start);
+  const gone = /\b(?:remove|hide|drop|without|exclude|delete|skip|ignore|except|but)\s+(?:the\s+|those\s+|these\s+)?$/.exec(before);
+  if (gone) start = gone.index;
+  else { const lead = /\b(?:the|only|just)\s+$/.exec(before); if (lead) start = lead.index; }
+  return { start, end, remove: !!gone, spec };
+}
+
+// Applies a position phrase to the columns on screen. Returns { columns, change } or null when nothing sensible is left.
+function applyPositional(found, columns) {
+  const n = columns.length;
+  const { spec } = found;
+  const idx = [];
+  const add = (i) => { if (i >= 1 && i <= n && !idx.includes(i)) idx.push(i); };
+  if (spec.type === 'first') for (let i = 1; i <= Math.min(spec.n, n); i++) add(i);
+  else if (spec.type === 'last') for (let i = Math.max(1, n - spec.n + 1); i <= n; i++) add(i);
+  else if (spec.type === 'range') for (let i = Math.min(spec.from, spec.to); i <= Math.max(spec.from, spec.to); i++) add(i);
+  else spec.places.forEach((p) => add(p === -1 ? n : p));
+  if (!idx.length) return null;
+  idx.sort((a, b) => a - b);
+  const picked = idx.map((i) => columns[i - 1]);
+  const kept = found.remove ? columns.filter((c) => !picked.includes(c)) : picked;
+  if (!kept.length) return null;
+  const names = picked.map((c) => c.label).join(', ');
+  return { columns: kept, change: found.remove ? `removed column${picked.length > 1 ? 's' : ''} ${names}` : `columns: ${kept.map((c) => c.label).join(', ')}` };
+}
+
 // Is this a follow-up to the report on screen, or a new report?
 function followMode(text) {
   const lower = text.toLowerCase();
   if (/\b(start over|start again|new report|new question|from scratch|reset)\b/.test(lower)) return 'fresh';
+  if (parsePositional(lower)) return 'follow'; // "just the first two columns" always refers to the report on screen
   const cue = /^\s*(?:and|also|now|then|ok(?:ay)?|so|next|add|plus|but|only|just|what about|how about|same|those|these|them|that|it|instead|change|replace|remove|hide|drop|without|exclude|delete|clear|ignore|keep|narrow|make|any|all customers|all status)\b/.test(lower)
     || /\b(those|these|them|same|above|earlier|previous|that one|too|as well|also)\b/.test(lower);
   if (cue) return 'follow';
@@ -894,6 +958,15 @@ function followUp(text, all, now, prev) {
   const changes = [];
   let understood = false;
   let head = text;
+
+  // "the first two columns", "last column", "remove the second column": by position in the report on screen
+  const place = parsePositional(head);
+  if (place) {
+    const done = applyPositional(place, columns);
+    head = head.slice(0, place.start) + ' ' + head.slice(place.end);
+    if (done) { columns = done.columns; changes.push(done.change); understood = true; }
+    else changes.push(`there are only ${columns.length} columns in the report above, so nothing was changed there`);
+  }
 
   // "any status", "all customers", "all projects": that filter (or all of them) is switched off
   head = head.replace(/\b(?:all|any|every)\s+(customers?|clients?|managers?|incharges?|status(?:es)?|years?|dates?)\b/gi, (m, w) => {
