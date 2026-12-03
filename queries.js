@@ -274,7 +274,8 @@ function reportColumnList() {
   return list;
 }
 
-async function getReport(pool, filters, columnNames, rowLimit = maxRows) {
+// options (all optional, all checked): { sort: { column, dir }, limit: N, group: 'column name' } from the Custom chat skills.
+async function getReport(pool, filters, columnNames, rowLimit = maxRows, options = {}) {
   const allowed = reportColumnList();
   const chosen = [];
   (Array.isArray(columnNames) ? columnNames : []).forEach((name) => {
@@ -285,16 +286,50 @@ async function getReport(pool, filters, columnNames, rowLimit = maxRows) {
   const { parts, params } = buildWhere(filters);
   const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
   const source = combinedSource();
-  const limit = Number(rowLimit) || maxRows;
+  const cap = Number(rowLimit) || maxRows;
+  const asked = Math.round(Number(options.limit)) || 0;
+  const limit = asked > 0 ? Math.min(asked, cap) : cap;
+  const sortAsked = options.sort && typeof options.sort === 'object' ? options.sort : null;
+  const dir = sortAsked && sortAsked.dir === 'asc' ? 'ASC' : 'DESC';
+
+  // GROUPED: one row per value of the group column, with the number of projects and the totals of the chosen money columns.
+  const groupCol = options.group ? allowed.find((c) => c.column === options.group && c.type !== 'money') : null;
+  if (groupCol) {
+    const metrics = chosen.filter((c) => c.type === 'money');
+    const gx = `COALESCE(NULLIF(TRIM(${q(groupCol.column)}), ''), 'Not set')`;
+    const at = sortAsked ? metrics.findIndex((c) => c.column === sortAsked.column) : -1;
+    const orderKey = sortAsked && sortAsked.column === '__count' ? q('__count') : at >= 0 ? q('m' + at) : metrics.length ? q('m0') : q('__count');
+    const groupSql =
+      `SELECT ${gx} AS g0, COUNT(*) AS ${q('__count')}${metrics.map((c, i) => `, SUM(${q(c.column)}) AS ${q('m' + i)}`).join('')} ` +
+      `FROM ${source} ${where} GROUP BY ${gx} ORDER BY ${orderKey} ${at >= 0 || (sortAsked && sortAsked.column === '__count') ? dir : 'DESC'}, g0 ASC LIMIT ${limit}`;
+    const [found] = await pool.query(groupSql, params);
+    const rows = found.map((r) => {
+      const row = { [groupCol.column]: r.g0, __count: Number(r.__count) || 0 };
+      metrics.forEach((c, i) => { row[c.column] = Number(r['m' + i]) || 0; });
+      return row;
+    });
+    const shownColumns = [{ column: groupCol.column, label: groupCol.label, type: '' }, { column: '__count', label: 'Projects', type: 'count' }, ...metrics];
+    const totals = { __count: rows.reduce((t, r) => t + r.__count, 0) };
+    metrics.forEach((c) => { totals[c.column] = rows.reduce((t, r) => t + r[c.column], 0); });
+    return { columns: shownColumns, rows, count: rows.length, totals, truncated: false, grouped: true, group: groupCol.column, projects: totals.__count, limited: asked > 0 };
+  }
+
+  // NOT grouped: the chosen columns of the matching projects, optionally sorted (empty values last) and cut to the first N.
+  const sortCol = sortAsked ? allowed.find((c) => c.column === sortAsked.column) : null;
+  const order = (sortCol ? `${q(sortCol.column)} IS NULL, ${q(sortCol.column)} ${dir}, ` : '') + `${q(columns.year)} DESC, ${q(columns.acaRef)} ASC`;
   const rowsSql =
     `SELECT ${chosen.map((c) => q(c.column)).join(', ')} FROM ${source} ${where} ` +
-    `ORDER BY ${q(columns.year)} DESC, ${q(columns.acaRef)} ASC LIMIT ${limit}`;
+    `ORDER BY ${order} LIMIT ${limit}`;
   const money = chosen.filter((c) => c.type === 'money');
   const sumSql = `SELECT COUNT(*) AS n${money.map((c, i) => `, SUM(${q(c.column)}) AS ${q('t' + i)}`).join('')} FROM ${source} ${where}`;
   const [[rows], [sums]] = await Promise.all([pool.query(rowsSql, params), pool.query(sumSql, params)]);
   const totals = {};
   money.forEach((c, i) => { totals[c.column] = Number(sums[0]['t' + i]) || 0; });
   const count = Number(sums[0].n) || 0;
+  if (asked > 0) { // "top 5": the count and the totals are those of the rows shown
+    money.forEach((c) => { totals[c.column] = rows.reduce((t, r) => t + (Number(r[c.column]) || 0), 0); });
+    return { columns: chosen, rows, count: rows.length, totals, truncated: false, limited: true, of: count };
+  }
   return { columns: chosen, rows, count, totals, truncated: count > rows.length };
 }
 

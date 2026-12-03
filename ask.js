@@ -3,6 +3,7 @@
 // short forms, then looks for the real names, ACA Ref Nos, statuses, years, amounts, months and dates
 // inside the question. It never writes SQL or touches the data. The page just ticks the filters.
 const config = require('./config');
+const skills = require('./skills');
 
 function userError(message) {
   const err = new Error(message);
@@ -653,6 +654,66 @@ function findReportColumns(q, notes) {
   return { columns: everything ? all : picked, everything, rest };
 }
 
+// ---- the column words as a finder (used by the sort / top / group skills in skills.js) ----
+let columnPhraseCache = null;
+function columnPhrases() {
+  if (columnPhraseCache) return columnPhraseCache;
+  const list = [];
+  reportColumns().forEach((c) => {
+    const names = new Set([...(COLUMN_WORDS[c.column] || []), wordsOf(c.label).join(' '), wordsOf(c.column).join(' ')]);
+    names.forEach((n) => { if (n) list.push({ words: n.split(' '), col: c }); });
+  });
+  list.sort((a, b) => b.words.length - a.words.length);
+  columnPhraseCache = list;
+  return list;
+}
+const sameWord = (token, word) => token === word || token === word + 's' || token === word + 'es'; // "customers" = customer
+function columnAt(tokens, i) {
+  for (const p of columnPhrases()) {
+    if (p.words.every((w, k) => tokens[i + k] !== undefined && sameWord(tokens[i + k], w))) return { col: p.col, len: p.words.length };
+  }
+  return null;
+}
+// What skills.js needs to know about this project's columns.
+function skillEnv() {
+  const cols = reportColumns();
+  const c = config.columns || {};
+  const groupNames = [c.incharge, c.customer, c.segment, config.statusColumn, 'End User', 'Division', 'Job-Code Type', 'Sales Exec.'];
+  return {
+    columnAt,
+    groupable: new Set(groupNames.filter((n) => n && cols.some((x) => x.column === n))),
+    valueColumn: cols.find((x) => x.column === config.totalColumn) || cols.find((x) => x.type === 'money') || null,
+    dateColumn: cols.find((x) => x.column === (config.monthlyDateColumn || c.expiry)) || null,
+  };
+}
+const columnByName = (name) => reportColumns().find((c) => c.column === name) || null;
+const labelOfColumn = (name) => (columnByName(name) || { label: name }).label;
+const kindOfColumn = (name) => { const c = columnByName(name); return !c ? 'text' : c.type === 'money' ? 'money' : /date/i.test(c.column) ? 'date' : 'text'; };
+const mainMoney = () => (config.listColumns || []).filter((c) => c.type === 'money').map((c) => columnByName(c.column)).filter(Boolean);
+const isSkillFound = (sk) => Boolean(sk.sort || sk.limit || sk.group || sk.answer || sk.clear);
+
+// Makes the columns fit the skills: a grouped report shows the group column + the totals; an answer needs its figure on screen.
+function fitColumns(columns, defaulted, { group, newGroup, sk, answer }) {
+  let out = columns;
+  if (group) {
+    const g = columnByName(group);
+    let rest = out.filter((c) => c.column !== group);
+    if (newGroup) {
+      let metrics = sk.metrics ? sk.metrics.map(columnByName).filter(Boolean) : rest.filter((c) => c.type === 'money');
+      if (!metrics.length && !sk.countOnly && !sk.metrics) metrics = mainMoney();
+      if (sk.countOnly) metrics = [];
+      rest = metrics;
+    } else rest = rest.filter((c) => c.type === 'money');
+    out = g ? [g, ...rest] : out;
+    defaulted = false;
+  } else if (answer) {
+    const ensure = (name, front) => { const c = columnByName(name); if (c && !out.some((x) => x.column === name)) out = front ? [c, ...out] : [...out, c]; };
+    if (answer.metric && answer.metric !== '__count') ensure(answer.metric, false);
+    if (answer.kind === 'max' || answer.kind === 'min') { ensure((config.columns || {}).customer, true); ensure((config.columns || {}).acaRef, true); }
+  }
+  return { columns: out, defaulted };
+}
+
 const NOTHING_REPORT = 'I could not find a report request in that. Try: "customer, value and billed for Tata", "incharge and unbilled value expiring next month", or "all columns of completed projects".';
 
 // The one function the Custom tab uses: { empty, columns: [{column,label,type}], defaulted, filters, summary, notes, via }.
@@ -660,10 +721,12 @@ function reportPlan(question, all, now = new Date()) {
   const text = String(question || '').trim().slice(0, 500);
   if (!text) throw userError('Type what report you want first.');
   const notes = [];
-  const q = loosen(correctTypos(loosen(text, notes), all, notes), notes); // the same tidying as the Ask box
+  const sk = skills.extract(text, skillEnv()); // sort, top N, group, answers: taken out first; the rest is read as before
+  const hasSkill = isSkillFound(sk);
+  const q = loosen(correctTypos(loosen(hasSkill ? sk.text || 'show' : text, notes), all, notes), notes); // the same tidying as the Ask box
   const found = findReportColumns(q, notes);
   const parsed = parseByRules(found.rest, all, now);
-  const open = found.columns.length > 0 || /\b(all|every|everything|whole|full|entire|report|list|show|give|display)\b/.test(q);
+  const open = found.columns.length > 0 || hasSkill || /\b(all|every|everything|whole|full|entire|report|list|show|give|display)\b/.test(q);
   if (parsed.empty && !open) return { empty: true, columns: [], defaulted: false, filters: parsed.filters, summary: '', notes: [NOTHING_REPORT], via: 'report' };
 
   let columns = found.columns;
@@ -672,17 +735,22 @@ function reportPlan(question, all, now = new Date()) {
     columns = reportColumns().filter((c) => (config.listColumns || []).some((l) => l.column === c.column)); // the main table's columns
     defaulted = true;
   }
+  const fitted = fitColumns(columns, defaulted, { group: sk.group || '', newGroup: Boolean(sk.group), sk, answer: sk.answer });
+  columns = fitted.columns;
+  defaulted = fitted.defaulted;
   const allNotes = [...new Set([...notes, ...parsed.notes])].filter((n) => n !== NOTHING_FOUND);
   if (defaulted) allNotes.push('No columns were named, so the main table columns are shown. Say for example "customer, value and billed" to choose columns.');
   const filterText = parsed.empty ? 'all projects' : parsed.summary;
+  const extras = skills.describeSkills({ group: sk.group, sort: sk.sort, limit: sk.limit }, labelOfColumn, kindOfColumn);
   return {
     empty: false,
     columns,
     defaulted,
     filters: parsed.filters,
-    summary: `Columns: ${columns.map((c) => c.label).join(', ')} | ${parsed.empty ? 'No filter (all projects)' : filterText}`,
+    summary: `Columns: ${columns.map((c) => c.label).join(', ')} | ${parsed.empty ? 'No filter (all projects)' : filterText}${extras ? ' | ' + extras : ''}`,
     notes: allNotes,
     via: 'report',
+    sort: sk.sort, limit: sk.limit, group: sk.group || '', answer: sk.answer,
   };
 }
 
@@ -738,12 +806,17 @@ function aiPrompt(all, now, context = '') {
     '- years: financial years as 2025-26. statuses: as the person wrote them.',
     '- amount_column is value, billed or unbilled, or empty. amount_min and amount_max are rupees (1 lakh = 100000, 1 crore = 10000000); 0 means no limit.',
     '- due_from and due_to: the PO expiry (Due Date) period as YYYY-MM-DD, or empty. "next month", "this quarter" and so on must be worked out from today.',
+    '- sort_by: the column to sort by, in the person\'s words (value, billed, unbilled, due date, customer ...), or empty. sort_desc: true for highest or latest first, false for lowest or earliest first.',
+    '- top: the number when the person says top N, bottom N or first N rows (0 = no limit).',
+    '- group_by: the column to total per (customer, manager, segment, status ...) when the person says per, each, wise or group by; empty otherwise.',
     '- Leave a field empty ([], "" or 0) when the person did not ask for it.',
     'Examples:',
     'Question: customer and billed of tata completed expiring next month',
-    'Form: {"columns":["customer","billed"],"all_columns":false,"customers":["tata"],"managers":[],"job_codes":[],"years":[],"statuses":["completed"],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"<first day of next month>","due_to":"<last day of next month>"}',
+    'Form: {"columns":["customer","billed"],"all_columns":false,"customers":["tata"],"managers":[],"job_codes":[],"years":[],"statuses":["completed"],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"<first day of next month>","due_to":"<last day of next month>",\"sort_by\":\"\",\"sort_desc\":true,\"top\":0,\"group_by\":\"\"}',
     'Question: all columns where value is above 5 crore in FY 2025-26',
-    'Form: {"columns":[],"all_columns":true,"customers":[],"managers":[],"job_codes":[],"years":["2025-26"],"statuses":[],"amount_column":"value","amount_min":50000000,"amount_max":0,"due_from":"","due_to":""}',
+    'Form: {"columns":[],"all_columns":true,"customers":[],"managers":[],"job_codes":[],"years":["2025-26"],"statuses":[],"amount_column":"value","amount_min":50000000,"amount_max":0,"due_from":"","due_to":"",\"sort_by\":\"\",\"sort_desc\":true,\"top\":0,\"group_by\":\"\"}',
+    'Question: top 5 customers by total value',
+    'Form: {"columns":["customer","value"],"all_columns":false,"customers":[],"managers":[],"job_codes":[],"years":[],"statuses":[],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"","due_to":"","sort_by":"value","sort_desc":true,"top":5,"group_by":"customer"}',
   ].join('\n');
 }
 
@@ -788,6 +861,8 @@ function cleanForm(form) {
     years: list(form.years), statuses: list(form.statuses),
     amountColumn: column, amountMin: column ? num(form.amount_min) : 0, amountMax: column ? num(form.amount_max) : 0,
     dueFrom: validDay(form.due_from), dueTo: validDay(form.due_to),
+    sortBy: String(form.sort_by || '').replace(/[^a-zA-Z .\-]/g, '').trim().slice(0, 30), sortDesc: form.sort_desc !== false,
+    top: num(form.top) ? Math.min(num(form.top), 5000) : 0, groupBy: String(form.group_by || '').replace(/[^a-zA-Z .\-]/g, '').trim().slice(0, 30),
   };
 }
 
@@ -811,6 +886,9 @@ function formToSentence(f) {
   if (f.dueFrom && f.dueTo) parts.push(`expiring from ${f.dueFrom} to ${f.dueTo}`);
   else if (f.dueFrom) parts.push(`expiring from ${f.dueFrom}`);
   else if (f.dueTo) parts.push(`expiring until ${f.dueTo}`);
+  if (f.groupBy) parts.push(`per ${f.groupBy}`);
+  if (f.sortBy) parts.push(`sorted by ${f.sortBy} ${f.sortDesc ? 'highest first' : 'lowest first'}`);
+  if (f.top) parts.push(`top ${f.top}`);
   return parts.join(' ');
 }
 
@@ -841,7 +919,12 @@ function cleanPrevious(previous) {
     expiryFrom: validDay(f.expiryFrom), expiryTo: validDay(f.expiryTo),
   };
   if (!(config.listColumns || []).some((c) => c.type === 'money' && c.column === filters.amountColumn)) Object.assign(filters, { amountColumn: '', amountMin: '', amountMax: '' });
-  return { columns, filters };
+  const env = skillEnv();
+  const group = typeof previous.group === 'string' && env.groupable.has(previous.group) ? previous.group : '';
+  const ps = previous.sort && typeof previous.sort === 'object' ? previous.sort : null;
+  const sort = ps && (ps.column === '__count' || known.some((k) => k.column === ps.column)) ? { column: ps.column, dir: ps.dir === 'asc' ? 'asc' : 'desc' } : null;
+  const limit = Number.isFinite(Number(previous.limit)) && Number(previous.limit) > 0 ? Math.min(Math.round(Number(previous.limit)), 5000) : 0;
+  return { columns, filters, group, sort, limit };
 }
 
 function amountParts(f) {
@@ -859,9 +942,10 @@ function amountParts(f) {
 }
 
 // "Columns: ... | filters" for a set of columns and filters.
-function describe(columns, filters) {
+function describe(columns, filters, extra = {}) {
   const f = finish(filters, [], 'follow', amountParts(filters));
-  return `Columns: ${columns.map((c) => c.label).join(', ')} | ${f.empty ? 'No filter (all projects)' : f.summary}`;
+  const more = skills.describeSkills(extra, labelOfColumn, kindOfColumn);
+  return `Columns: ${columns.map((c) => c.label).join(', ')} | ${f.empty ? 'No filter (all projects)' : f.summary}${more ? ' | ' + more : ''}`;
 }
 
 // ---- POSITION words for columns: "first two columns", "last column", "2nd and 3rd column", "columns 2 to 4", "remove the first column" ----
@@ -877,7 +961,7 @@ function parsePositional(text) {
   let spec = null;
   const ORDW = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|\\d+(?:st|nd|rd|th))';
   const several = new RegExp(`\\b${ORDW}\\s*(?:,|and|&)\\s*(?:the\\s+)?${ORDW}\\b`).test(t); // "first and last column": a list of places
-  if (!several && (m = new RegExp(`\\b(first|top|initial|leftmost|last|final|bottom|rightmost)\\s+(?:${NUM}\\s*${COL}\\b|${COL}\\b|${NUM}(?=\\s*$|\\s*[.,!?;]|\\s+(?:and|for|of|only|alone)\\b))`).exec(t))) {
+  if (!several && (m = new RegExp(`\\b(first|top|initial|leftmost|last|final|bottom|rightmost)\\s+(?:${NUM}\\s*${COL}\\b|${COL}\\b|${NUM}(?=\\s*$|\\s*[.,!?;]|\\s+(?:and|for|of|only|alone)\\b))`).exec(t)) && !(m[3] && /^(top|bottom)$/.test(m[1]))) {
     const dir = /^(first|top|initial|leftmost)$/.test(m[1]) ? 'first' : 'last';
     spec = { type: dir, n: m[2] ? posNum(m[2]) || 1 : m[3] ? posNum(m[3]) || 1 : 1 };
   } else if ((m = new RegExp(`\\b${COL}\\s*(?:no\\.?|number|#)?\\s*(\\d+)\\s*(?:to|-|through|till|until)\\s*(\\d+)\\b`).exec(t)) || (m = new RegExp(`\\b(\\d+)\\s*(?:to|-|through|till|until)\\s*(\\d+)\\s*${COL}\\b`).exec(t))) {
@@ -932,6 +1016,7 @@ function followMode(text) {
   const lower = text.toLowerCase();
   if (/\b(start over|start again|new report|new question|from scratch|reset)\b/.test(lower)) return 'fresh';
   if (parsePositional(lower)) return 'follow'; // "just the first two columns" always refers to the report on screen
+  if (isSkillFound(skills.extract(lower, skillEnv()))) return 'follow'; // "top 5", "sort by billed", "per customer", "how many projects" refer to the report on screen
   const cue = /^\s*(?:and|also|now|then|ok(?:ay)?|so|next|add|plus|but|only|just|what about|how about|same|those|these|them|that|it|instead|change|replace|remove|hide|drop|without|exclude|delete|clear|ignore|keep|narrow|make|any|all customers|all status)\b/.test(lower)
     || /\b(those|these|them|same|above|earlier|previous|that one|too|as well|also)\b/.test(lower);
   if (cue) return 'follow';
@@ -966,6 +1051,24 @@ function followUp(text, all, now, prev) {
     head = head.slice(0, place.start) + ' ' + head.slice(place.end);
     if (done) { columns = done.columns; changes.push(done.change); understood = true; }
     else changes.push(`there are only ${columns.length} columns in the report above, so nothing was changed there`);
+  }
+
+  // sort, top N, group, answers, and taking them away again ("top 3", "sort by billed", "per customer", "remove the grouping")
+  let sort = prev.sort || null;
+  let limit = prev.limit || 0;
+  let group = prev.group || '';
+  let answer = null;
+  let newGroup = false;
+  const sk = skills.extract(head, skillEnv());
+  if (isSkillFound(sk)) {
+    understood = true;
+    head = sk.text;
+    if (sk.clear.includes('group') && group) { group = ''; changes.push('grouping removed'); }
+    if (sk.clear.includes('sort')) { sort = null; limit = 0; changes.push('sorting and limit removed'); }
+    if (sk.group) { newGroup = sk.group !== group; group = sk.group; changes.push(`grouped by ${labelOfColumn(group)}`); }
+    if (sk.sort) { sort = sk.sort; changes.push(skills.describeSkills({ sort }, labelOfColumn, kindOfColumn)); }
+    if (sk.limit) { limit = sk.limit; changes.push(`top ${limit} only`); }
+    if (sk.answer) { answer = sk.answer; changes.push('answer asked'); }
   }
 
   // "any status", "all customers", "all projects": that filter (or all of them) is switched off
@@ -1028,9 +1131,13 @@ function followUp(text, all, now, prev) {
     }
   }
   if (!understood) return { changed: false, plan: null };
+  const fitted = fitColumns(columns, false, { group, newGroup, sk, answer });
+  columns = fitted.columns;
+  if (group && sort && sort.column !== '__count' && !columns.some((c) => c.column === sort.column)) { const c = columnByName(sort.column); if (c && c.type === 'money') columns = [...columns, c]; }
+  if (group && !columns.some((c) => c.type === 'money') && sort && sort.column !== '__count') sort = { column: '__count', dir: sort.dir };
   const notes = [...new Set([...(plan ? plan.notes : []).filter((n) => n !== NOTHING_FOUND && !/^No columns were named/.test(n)),
     changes.length ? `Follow-up on the report above: ${changes.join('; ').replace(/\.*$/, '')}.` : 'That is already the case in the report above.'])];
-  return { changed: true, plan: { empty: false, columns, defaulted: false, filters, summary: describe(columns, filters), notes, via: 'follow', followUp: true } };
+  return { changed: true, plan: { empty: false, columns, defaulted: false, filters, summary: describe(columns, filters, { sort, limit, group }), notes, via: 'follow', followUp: true, sort, limit, group, answer } };
 }
 
 // The local AI, for a question the quick reader could not read. Returns { ok: true, plan } or { ok: false, note, soft? }.
@@ -1067,7 +1174,7 @@ async function reportPlanSmart(question, all, now = new Date(), previous = null,
     const result = followUp(text, all, now, prev);
     if (result.changed && !ai.always) return result.plan;
     if (!ai.enabled) return { empty: true, columns: [], defaulted: false, filters: prev.filters, summary: '', notes: [FOLLOW_HELP], via: 'follow' };
-    const viaAi = await planByAi(text, all, now, describe(prev.columns, prev.filters));
+    const viaAi = await planByAi(text, all, now, describe(prev.columns, prev.filters, prev));
     if (viaAi.ok) return { ...viaAi.plan, followUp: true };
     if (result.changed) return result.plan; // ai.always, but the AI failed: the quick reader's answer is still good
     return { empty: true, columns: [], defaulted: false, filters: prev.filters, summary: '', notes: [FOLLOW_HELP, viaAi.note], via: 'follow' };
@@ -1091,4 +1198,4 @@ function warmUp() {
   }).catch(() => {});
 }
 
-module.exports = { askToFilters, parseByRules, reportPlan, reportPlanSmart, reportColumns, warmUp };
+module.exports = { askToFilters, parseByRules, reportPlan, reportPlanSmart, reportColumns, warmUp, columnAt, skillEnv };

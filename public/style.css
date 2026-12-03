@@ -1859,3 +1859,14 @@ main.view-charts .panel-status { container-type: inline-size; }
 .cx-expiry .cx-month.has .cx-month-count { color: #0f172a; }
 .cx-expiry .cx-month.past.has .cx-month-count { color: #dc2626; }
 .cx-expiry .cx-month.current { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35); }
+/* ---------- v37: Amount filter (From / To) boxes are full width, one above the other, so a long amount is fully visible ---------- */
+.amount-row { flex-direction: column; gap: 6px; }
+.amount-row input { flex: none; width: 100%; font-variant-numeric: tabular-nums; }
+/* On a short window the two boxes go back side by side, so the Reset button stays in view */
+@media (max-height: 760px) {
+  .amount-row { flex-direction: row; }
+  .amount-row input { flex: 1 1 0; }
+}
+
+/* ---------- v37: the one-line answer above a report ("There are 14 projects.", "Tata Steel has the highest total ...") ---------- */
+.chat-answer { margin: 0 0 8px; padding: 8px 12px; background: #eff6ff; border-left: 3px solid #1e3a8a; border-radius: 6px; font-weight: 600; font-size: 14px; color: #0f172a; }

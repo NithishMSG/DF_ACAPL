@@ -74,6 +74,7 @@ module.exports = {
     { column: 'Due Date',         label: 'Due Date' },
     { column: 'Sales Exec.',      label: 'Sales Exec.' },
     { column: 'Planning Remarks', label: 'Planning Remarks' },
+    { column: 'Procurement Status', label: 'Procurement Status' }, // lets the Custom report show / group by the status
   ],
 
   // The ONLY fields shown in the details box and in both Excel downloads, in this order.

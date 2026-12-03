@@ -1,12 +1,12 @@
 // The Custom tab: type the report you want; the history of requests is on the left.
 import { useEffect, useRef, useState } from 'react';
-import { postJSON, jsonPost, formatValue, inr } from './util';
+import { postJSON, jsonPost, formatValue, inr, titleCase } from './util';
 import { downloadExcel } from './download';
 import { DownloadIcon } from './details';
 
-const EXAMPLES = ['customer, value and billed of tata', 'incharge and unbilled value expiring next month', 'all columns of completed projects', 'customer, po expiry date for FY 2025-26 with value above 50 lakhs'];
+const EXAMPLES = ['customer, value and billed of tata', 'incharge and unbilled value expiring next month', 'all columns of completed projects', 'customer, po expiry date for FY 2025-26 with value above 50 lakhs', 'top 5 customers by total value', 'which customer has the highest value?', 'total value per project manager', 'how many projects are completed?'];
 // Ideas shown under the newest report: each one is a follow-up that changes only part of that report.
-const FOLLOW_UPS = ['only completed ones', 'first two columns', 'add billed and unbilled', 'expiring next month', 'value above 50 lakhs'];
+const FOLLOW_UPS = ['only completed ones', 'first two columns', 'top 5 by value', 'per customer', 'add billed and unbilled', 'how many are there?'];
 const HISTORY_KEY = 'acapl_custom_history';
 const HISTORY_MAX = 12;
 
@@ -56,14 +56,35 @@ function CopyButton({ getText, title }) {
   );
 }
 
+// The one-line answer to a question such as "how many projects", "total billed of Tata" or "which customer has the highest value".
+function answerText(a) {
+  const money = (n) => '\u20b9 ' + inr(n);
+  const s = (n) => (n === 1 ? '' : 's');
+  const name = (g) => (g.nice ? titleCase(g.value) : g.value);
+  if (a.kind === 'none') return 'No project matches, so there is nothing to work out.';
+  if (a.kind === 'count') return a.n === 1 ? 'There is 1 project.' : `There are ${inr(a.n)} projects.`;
+  if (a.kind === 'total') return `Total ${a.label}: ${money(a.value)} across ${inr(a.n)} project${s(a.n)}.`;
+  if (a.kind === 'average') return `Average ${a.label}: ${money(a.value)} per project (${inr(a.n)} project${s(a.n)}).`;
+  const most = a.kind === 'max';
+  if (a.group) {
+    return a.metric === '__count' ? `${name(a.group)} has the ${most ? 'most' : 'fewest'} projects: ${inr(a.value)}.`
+      : `${name(a.group)} has the ${most ? 'highest' : 'lowest'} total ${a.label}: ${money(a.value)} (${inr(a.n)} project${s(a.n)}).`;
+  }
+  return `${most ? 'Highest' : 'Lowest'} ${a.label}: ${money(a.value)}${a.row && a.row.ref ? ' - ' + a.row.ref : ''}${a.row && a.row.customer ? ' (' + titleCase(a.row.customer) + ')' : ''}.`;
+}
+
 function Report({ r }) {
   const [problem, setProblem] = useState('');
   const shown = r.rows.length;
-  const firstText = r.columns.findIndex((c) => c.type !== 'money');
-  const num = (c) => (c.type === 'money' ? 'num' : undefined);
+  const isNum = (c) => c.type === 'money' || c.type === 'count';
+  const firstText = r.columns.findIndex((c) => !isNum(c));
+  const num = (c) => (isNum(c) ? 'num' : undefined);
+  const title = r.grouped ? `${r.count} group${r.count === 1 ? '' : 's'} by ${r.columns[0].label} (${inr(r.projects)} project${r.projects === 1 ? '' : 's'})`
+    : (r.count === 1 ? '1 project' : r.count + ' projects') + (r.limited && r.of > r.count ? ` (of ${inr(r.of)} that match)` : '');
   return (
     <>
-      <p className="chat-title">{r.count === 1 ? '1 project' : r.count + ' projects'}{r.truncated ? ` (the first ${shown} are shown here; the Excel file has all of them)` : ''}</p>
+      {r.answer && <p className="chat-answer">{answerText(r.answer)}</p>}
+      <p className="chat-title">{title}{r.truncated ? ` (the first ${shown} are shown here; the Excel file has all of them)` : ''}</p>
       <p className="chat-small">{r.summary}</p>
       {(r.notes || []).length > 0 && <p className="chat-small chat-note">{r.notes.join(' ')}</p>}
       {!shown ? <p className="chat-line">No project matches these conditions.</p> : (
@@ -71,8 +92,8 @@ function Report({ r }) {
           <table className="report-table">
             <thead><tr>{r.columns.map((c) => <th key={c.column} className={num(c)}>{c.label}</th>)}</tr></thead>
             <tbody>{r.rows.map((row, i) => <tr key={i}>{r.columns.map((c) => <td key={c.column} className={num(c)}>{formatValue(row[c.column], c.type)}</td>)}</tr>)}</tbody>
-            {r.columns.some((c) => c.type === 'money') && (
-              <tfoot><tr>{r.columns.map((c, i) => <td key={c.column} className={num(c)}>{c.type === 'money' ? inr((r.totals || {})[c.column]) : i === firstText ? 'Total' : ''}</td>)}</tr></tfoot>
+            {r.columns.some(isNum) && (
+              <tfoot><tr>{r.columns.map((c, i) => <td key={c.column} className={num(c)}>{isNum(c) ? inr((r.totals || {})[c.column]) : i === firstText ? 'Total' : ''}</td>)}</tr></tfoot>
             )}
           </table>
         </div>
@@ -80,7 +101,7 @@ function Report({ r }) {
       {shown > 0 && (
         <div className="chat-actions">
           <button type="button" className="btn" title="Download this report (Excel)"
-            onClick={(e) => downloadExcel('/api/export/report', jsonPost({ filters: r.filters, columns: r.columns.map((c) => c.column) }), 'Adarsha_Report.xlsx', e.currentTarget, setProblem)}>
+            onClick={(e) => downloadExcel('/api/export/report', jsonPost({ filters: r.filters, columns: r.columns.map((c) => c.column), sort: r.sort || null, limit: r.limit || 0, group: r.group || '' }), 'Adarsha_Report.xlsx', e.currentTarget, setProblem)}>
             <DownloadIcon />
           </button>
           <span className="chat-error" role="status">{problem}</span>
@@ -96,7 +117,7 @@ function lastReport(messages) {
     const r = messages[i].result;
     if (!r) continue;
     if (r.reset) return null;
-    if (!r.empty && r.filters && r.columns) return { question: messages[i].question, filters: r.filters, columns: r.columns.map((c) => c.column) };
+    if (!r.empty && r.filters && r.columns) return { question: messages[i].question, filters: r.filters, columns: r.columns.map((c) => c.column), sort: r.sort || null, limit: r.limit || 0, group: r.group || '' };
   }
   return null;
 }
@@ -162,7 +183,7 @@ export default function CustomView({ active }) {
       </aside>
       <section className="custom-card">
         <h3>Custom report</h3>
-        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns. After a report you can ask follow-up questions in the same chat, for example: <em>only completed</em>, <em>add billed</em>, <em>now for JSW</em>, <em>remove billed</em>, <em>just the first two columns</em>, <em>remove the last column</em>.</p>
+        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns. After a report you can ask follow-up questions in the same chat, for example: <em>only completed</em>, <em>add billed</em>, <em>now for JSW</em>, <em>remove billed</em>, <em>just the first two columns</em>, <em>remove the last column</em>. You can also ask for <em>top 5 by value</em>, <em>sort by due date</em>, <em>total value per customer</em>, <em>how many projects</em> or <em>which customer has the highest value?</em></p>
         <div id="custom-chat" className="chat" role="log" aria-live="polite" ref={chat}>
           <div className="chat-msg bot">
             <p className="chat-line">Tell me which columns you want and which projects. I will make a report with just those columns. Try one of these:</p>
@@ -188,7 +209,7 @@ export default function CustomView({ active }) {
           ))}
         </div>
         <form id="custom-form" className="chat-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-          <input ref={input} id="custom-input" type="text" maxLength={500} placeholder={lastReport(messages) ? 'Follow-up, for example: first two columns, only completed, add billed, now for JSW' : 'Example: incharge and unbilled value expiring next month'} aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+          <input ref={input} id="custom-input" type="text" maxLength={500} placeholder={lastReport(messages) ? 'Follow-up, for example: top 5 by value, per customer, only completed, add billed' : 'Example: incharge and unbilled value expiring next month'} aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
           <button id="custom-send" className="btn" type="submit" disabled={busy}>Send</button>
           <button id="custom-clear" className="btn btn-light" type="button" title="Remove the messages on this page" onClick={clearChat} disabled={busy}>Clear chat</button>
         </form>

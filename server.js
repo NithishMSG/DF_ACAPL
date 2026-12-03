@@ -7,6 +7,7 @@ const config = require('./config');
 const queries = require('./queries');
 const excel = require('./excel');
 const ask = require('./ask');
+const skills = require('./skills');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -156,15 +157,19 @@ app.post('/api/report', wrap(async (req, res) => {
   const plan = await ask.reportPlanSmart(question, all, new Date(), previous, fresh); // follow-up, new report, then the local AI if stuck
   if (plan.empty) return res.json(plan);
   const filters = readFilters(plan.filters);
-  const data = await queries.getReport(pool, filters, plan.columns.map((c) => c.column));
-  res.json({ ...plan, filters, ...data });
+  const data = await queries.getReport(pool, filters, plan.columns.map((c) => c.column), undefined, { sort: plan.sort, limit: plan.limit, group: plan.group });
+  const c = config.columns || {};
+  const answer = skills.answerFor(plan, data, { ref: c.acaRef, customer: c.customer, nice: [c.incharge, c.customer, config.statusColumn] }); // the figure behind "how many ...", "which customer has the highest ..."
+  res.json({ ...plan, filters, ...data, answer });
 }));
 
 // The same report as an Excel file (all matching rows). The page sends back the filters and columns it was given.
 app.post('/api/export/report', wrap(async (req, res) => {
   const body = req.body || {};
   const names = (Array.isArray(body.columns) ? body.columns : []).filter((x) => typeof x === 'string');
-  const data = await queries.getReport(pool, readFilters(body.filters), names, 100000);
+  const sortBody = body.sort && typeof body.sort === 'object' ? { column: String(body.sort.column || ''), dir: body.sort.dir === 'asc' ? 'asc' : 'desc' } : null;
+  const options = { sort: sortBody, limit: Number(body.limit) || 0, group: typeof body.group === 'string' ? body.group : '' };
+  const data = await queries.getReport(pool, readFilters(body.filters), names, 100000, options);
   sendExcel(res, excel.reportWorkbook(data), `Adarsha_Report_${today()}.xlsx`);
 }));
 

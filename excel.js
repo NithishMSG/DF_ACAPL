@@ -229,17 +229,19 @@ function reportWorkbook(data) {
     rows.push(cols.map((c) => {
       const raw = row[c.column];
       if (c.type === 'money' && isNumber(raw)) return { v: Number(raw), s: S.money };
+      if (c.type === 'count' && isNumber(raw)) return { v: Number(raw), s: S.text };
       return { v: nice(raw), s: S.text };
     }));
   });
   // A Total row only when a money column was chosen (it covers every project that matches, like the page).
-  if (cols.some((c) => c.type === 'money')) {
-    const firstText = cols.findIndex((c) => c.type !== 'money');
+  if (cols.some((c) => c.type === 'money' || c.type === 'count')) {
+    const firstText = cols.findIndex((c) => c.type !== 'money' && c.type !== 'count');
     rows.push(cols.map((c, i) => {
       if (c.type === 'money') {
         const sum = Number((data.totals || {})[c.column]) || 0;
         return { v: sum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), s: S.totalText };
       }
+      if (c.type === 'count') return { v: String(Number((data.totals || {})[c.column]) || 0), s: S.totalText };
       return { v: i === firstText ? 'Total' : '', s: S.totalLabel };
     }));
   }
