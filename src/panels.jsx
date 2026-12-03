@@ -1,7 +1,7 @@
 // The Charts tab: Monthly Manager Performance (line chart), Billing progress (doughnut), PO Expiry (months),
 // Projects by Segment (bars), Project Managers (stacked bars) and Top Customers (bars).
 // Click a bar or a slice to filter the whole page by it; click it again to remove the filter.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { titleCase, tidyStatus, plain, inr, shortInr } from './util';
 import * as kit from './chartkit';
 
@@ -12,6 +12,7 @@ const ORANGE = '#ea580c';
 
 
 const GOLD = '#d97706';
+const MIN_BOARD = 540; // the smallest board height (px) before the page is allowed to scroll
 
 
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -159,12 +160,12 @@ function HBar({ items, fill, money, marks, onPick, aria, pad }) {
 // Names are written straight under the bars (long ones are cut and wrapped, the tooltip has the whole name).
 // With very many segments the box scrolls sideways instead of squeezing the bars.
 const COL_W = 62; // pixels per bar slot
-function wrapName(text) {
-  const words = titleCase(text).split(' ').map((w) => (w.length > 10 ? w.slice(0, 9) + '\u2026' : w));
+function wrapName(text, max = 10) {
+  const words = titleCase(text).split(' ').map((w) => (w.length > max ? w.slice(0, max - 1) + '\u2026' : w));
   const lines = [];
   words.forEach((w) => {
     const last = lines.length - 1;
-    if (last >= 0 && (lines[last] + ' ' + w).length <= 10) lines[last] += ' ' + w; else lines.push(w);
+    if (last >= 0 && (lines[last] + ' ' + w).length <= max) lines[last] += ' ' + w; else lines.push(w);
   });
   return lines.length > 3 ? [...lines.slice(0, 2), lines[2] + '\u2026'] : lines;
 }
@@ -194,7 +195,7 @@ function VBar({ items, color, money, marks, aria }) {
     kit.setupChartJs(() => { if (alive && chart.current) chart.current.update('none'); });
     chart.current = new window.Chart(canvas.current, {
       type: 'bar',
-      data: { labels: [], datasets: [{ data: [], borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: false, maxBarThickness: 36 }] },
+      data: { labels: [], datasets: [{ data: [], borderRadius: { topLeft: 7, topRight: 7 }, borderSkipped: false, maxBarThickness: 46 }] },
       options: {
         responsive: true, maintainAspectRatio: false, layout: { padding: { top: 24, right: 6 } },
         interaction: { mode: 'index', axis: 'x', intersect: false },
@@ -207,7 +208,15 @@ function VBar({ items, color, money, marks, aria }) {
           } },
         },
         scales: {
-          x: { grid: { display: false }, border: { color: '#cbd5e1' }, ticks: { autoSkip: false, maxRotation: 0, minRotation: 0, padding: 6, font: { size: 11 } } },
+          x: { grid: { display: false }, border: { color: '#cbd5e1' }, ticks: {
+            autoSkip: false, maxRotation: 0, minRotation: 0, padding: 6, font: { size: 11 },
+            // the wider the slot of a bar, the longer the name that is written under it (10 to 18 letters per line)
+            callback(value) {
+              const names = this.chart.$names || [];
+              const slot = this.width / Math.max(1, names.length);
+              return wrapName(names[value] == null ? '' : names[value], Math.max(10, Math.min(18, Math.floor(slot / 6.4))));
+            },
+          } },
           y: { beginAtZero: true, grace: '4%', grid: { color: '#e2e8f0' }, border: { display: false, dash: [3, 4] }, ticks: {
             maxTicksLimit: 5, precision: 0, padding: 6,
             callback(v) { return this.chart.$money ? '\u20b9' + shortAxis(v) : shortAxis(v); },
@@ -228,7 +237,7 @@ function VBar({ items, color, money, marks, aria }) {
     c.$fmt = money ? rupee : (n) => String(n);
     c.$long = money ? (n) => '\u20b9 ' + inr(n) : (n) => plural(n, 'project');
     c.$names = items.map((x) => x.label);
-    c.data.labels = items.map((x) => wrapName(x.label));
+    c.data.labels = items.map((x) => titleCase(x.label)); // the axis wraps them (see the tick callback)
     Object.assign(c.data.datasets[0], {
       data: items.map((x) => x.v), borderColor: '#0f172a',
       backgroundColor: (ctx) => { // a soft top-to-bottom gradient of the bar colour
@@ -466,12 +475,31 @@ export default function Panels({ settings, data, selected, filters, options, upd
   const markSegment = useMemo(() => (selected && selected[segmentColumn] != null ? [norm(selected[segmentColumn]) || 'Not set'] : []), [selected, segmentColumn]);
   const ref = selected ? selected[settings.columns.acaRef] : '';
 
+  // FIT TO ONE SCREEN: the board gets exactly the height that is left in the window (below the header, tabs, summary bar and
+  // filter chips), so all the charts are seen without scrolling. style.css (v32) reads --board-h. On a very short window the
+  // board stops at MIN_BOARD and the page scrolls a little, because smaller charts would not be readable.
+  const board = useRef(null);
+  useLayoutEffect(() => {
+    const el = board.current;
+    if (!el) return undefined;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const room = Math.floor(window.innerHeight - top - 14);
+      el.style.setProperty('--board-h', Math.max(MIN_BOARD, room) + 'px');
+    };
+    fit();
+    const watch = new ResizeObserver(fit); // the summary bar or the filter chips change height
+    watch.observe(el.parentElement);
+    window.addEventListener('resize', fit);
+    return () => { watch.disconnect(); window.removeEventListener('resize', fit); };
+  }, []);
+
   if (!kit.hasChartJs()) {
     return <p className="cx-nolib">The charts need Chart.js. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run npm install chart.js@4.4.7 in the project folder and restart the server.</p>;
   }
   const none = (text) => <p className="cx-empty">{text}</p>;
   return (
-    <div className="cx-board">
+    <div className="cx-board" ref={board}>
       <MonthlyPerformance settings={settings} data={data} />
 
       <Months settings={settings} rows={data.rows} />

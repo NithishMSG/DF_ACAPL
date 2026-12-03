@@ -694,7 +694,328 @@ async function askToFilters(question, all) {
   return parseByRules(text, all, new Date());
 }
 
-// warmUp is kept (it does nothing) so an older server.js that still calls ask.warmUp() keeps working.
-function warmUp() {}
+// =====================================================================================
+// OPTIONAL LOCAL AI: Ollama + Qwen 2.5 (everything stays on this PC, nothing goes to the internet)
+//
+// The quick reader above runs first. Only when it understood nothing (or could not read an amount) is the AI asked.
+// The AI never writes SQL and never sees the data: it only fills a small form (columns, names as typed, status, year,
+// amount, dates). The form is turned into a plain sentence, and that sentence goes through the SAME reader as a typed
+// question, so every name is checked against the real customers / managers / job codes before anything is run.
+// Settings: config.js `ai`. If Ollama is not running, the page works exactly as before.
+// =====================================================================================
+function aiSettings() {
+  return { enabled: true, url: 'http://127.0.0.1:11434', model: 'qwen2.5:3b', timeoutSeconds: 30, always: false, ...(config.ai || {}) };
+}
 
-module.exports = { askToFilters, parseByRules, reportPlan, reportColumns, warmUp };
+const TEXT_LIST = { type: 'array', items: { type: 'string' } };
+const AI_FORM = {
+  type: 'object',
+  properties: {
+    columns: TEXT_LIST, all_columns: { type: 'boolean' },
+    customers: TEXT_LIST, managers: TEXT_LIST, job_codes: TEXT_LIST, years: TEXT_LIST, statuses: TEXT_LIST,
+    amount_column: { type: 'string', enum: ['', 'value', 'billed', 'unbilled'] },
+    amount_min: { type: 'number' }, amount_max: { type: 'number' },
+    due_from: { type: 'string' }, due_to: { type: 'string' },
+  },
+  required: ['columns', 'all_columns', 'customers', 'managers', 'job_codes', 'years', 'statuses', 'amount_column', 'amount_min', 'amount_max', 'due_from', 'due_to'],
+};
+
+function aiPrompt(all, now, context = '') {
+  const labels = reportColumns().map((c) => c.label).join(', ');
+  return [
+    'You read a question about purchase-order projects and fill in a form. Answer with the JSON form only.',
+    `Today is ${ymd(now)}. The financial year runs April to March (FY 2025-26 = April 2025 to March 2026).`,
+    `Columns the person can ask for: ${labels}.`,
+    `Statuses that exist: ${(all.procStatus || []).join(', ') || 'none'}.`,
+    ...(context ? [
+      `A report is already on screen: ${context}`,
+      'If the new question changes or refines that report (only, also, add, remove, now for, those, same ...), return the COMPLETE form of the combined request: keep what is still wanted and apply the change. If it is a different topic, return only the new request.',
+    ] : []),
+    'Rules:',
+    '- customers, managers, job_codes: copy the names EXACTLY as the person typed them. Never invent, translate or expand a name.',
+    '- columns: the columns the person asked for, in their own words (for example customer, value, billed, unbilled, po expiry date). Empty list if none named.',
+    '- all_columns: true only when the person asks for all columns.',
+    '- years: financial years as 2025-26. statuses: as the person wrote them.',
+    '- amount_column is value, billed or unbilled, or empty. amount_min and amount_max are rupees (1 lakh = 100000, 1 crore = 10000000); 0 means no limit.',
+    '- due_from and due_to: the PO expiry (Due Date) period as YYYY-MM-DD, or empty. "next month", "this quarter" and so on must be worked out from today.',
+    '- Leave a field empty ([], "" or 0) when the person did not ask for it.',
+    'Examples:',
+    'Question: customer and billed of tata completed expiring next month',
+    'Form: {"columns":["customer","billed"],"all_columns":false,"customers":["tata"],"managers":[],"job_codes":[],"years":[],"statuses":["completed"],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"<first day of next month>","due_to":"<last day of next month>"}',
+    'Question: all columns where value is above 5 crore in FY 2025-26',
+    'Form: {"columns":[],"all_columns":true,"customers":[],"managers":[],"job_codes":[],"years":["2025-26"],"statuses":[],"amount_column":"value","amount_min":50000000,"amount_max":0,"due_from":"","due_to":""}',
+  ].join('\n');
+}
+
+// Asks Ollama. Returns { ok: true, form } or { ok: false, note } (the note says what to do).
+async function askOllama(question, all, now, context = '') {
+  const ai = aiSettings();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(3, Number(ai.timeoutSeconds) || 30) * 1000);
+  try {
+    const response = await fetch(`${String(ai.url).replace(/\/+$/, '')}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: ai.model, stream: false, format: AI_FORM, keep_alive: '30m',
+        options: { temperature: 0, num_ctx: 3072, num_predict: 400 },
+        messages: [{ role: 'system', content: aiPrompt(all, now, context) }, { role: 'user', content: question }],
+      }),
+    });
+    if (response.status === 404) return { ok: false, note: `The AI model ${ai.model} is not installed. In a command window run: ollama pull ${ai.model}` };
+    if (!response.ok) return { ok: false, note: `The local AI answered with an error (${response.status}).` };
+    const data = await response.json();
+    let form;
+    try { form = JSON.parse(data && data.message && data.message.content); } catch (err) { return { ok: false, note: 'The local AI gave an answer that could not be read, so only the quick reader was used.' }; }
+    return form && typeof form === 'object' ? { ok: true, form } : { ok: false, note: 'The local AI gave an empty answer.' };
+  } catch (err) {
+    if (err && err.name === 'AbortError') return { ok: false, note: `The local AI took longer than ${ai.timeoutSeconds || 30} seconds, so only the quick reader was used.` };
+    return { ok: false, note: 'The local AI (Ollama) is not running, so only the quick reader was used. Start Ollama to use it.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Cleans what the AI returned: short lists of short texts, sane numbers, real dates. Anything else is dropped.
+function cleanForm(form) {
+  const list = (v) => (Array.isArray(v) ? v : []).map((x) => String(x == null ? '' : x).replace(/[\r\n]+/g, ' ').trim().slice(0, 80)).filter(Boolean).slice(0, 8);
+  const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
+  const column = ['value', 'billed', 'unbilled'].includes(String(form.amount_column)) ? String(form.amount_column) : '';
+  return {
+    columns: list(form.columns), allColumns: form.all_columns === true,
+    customers: list(form.customers), managers: list(form.managers), jobCodes: list(form.job_codes),
+    years: list(form.years), statuses: list(form.statuses),
+    amountColumn: column, amountMin: column ? num(form.amount_min) : 0, amountMax: column ? num(form.amount_max) : 0,
+    dueFrom: validDay(form.due_from), dueTo: validDay(form.due_to),
+  };
+}
+
+// The form as one plain sentence, in the words the quick reader already understands.
+function formToSentence(f) {
+  const parts = [];
+  parts.push(f.allColumns ? 'show all columns' : f.columns.length ? `show ${f.columns.join(', ')}` : 'show');
+  const names = [...f.customers, ...f.managers, ...f.jobCodes];
+  if (names.length) parts.push(`${f.columns.length || f.allColumns ? 'of ' : ''}${names.join(' ')}`);
+  if (f.statuses.length) parts.push(f.statuses.join(' '));
+  f.years.forEach((y) => {
+    const m = /^(20\d{2})\s*[-\u2013/]\s*(?:20)?(\d{2})$/.exec(y);
+    if (m) parts.push(`FY ${m[1]}-${m[2]}`);
+    else if (/^20\d{2}$/.test(y)) parts.push(`FY ${y}`);
+  });
+  if (f.amountColumn && (f.amountMin || f.amountMax)) {
+    if (f.amountMin && f.amountMax) parts.push(`with ${f.amountColumn} between ${f.amountMin} and ${f.amountMax}`);
+    else if (f.amountMin) parts.push(`with ${f.amountColumn} above ${f.amountMin}`);
+    else parts.push(`with ${f.amountColumn} below ${f.amountMax}`);
+  }
+  if (f.dueFrom && f.dueTo) parts.push(`expiring from ${f.dueFrom} to ${f.dueTo}`);
+  else if (f.dueFrom) parts.push(`expiring from ${f.dueFrom}`);
+  else if (f.dueTo) parts.push(`expiring until ${f.dueTo}`);
+  return parts.join(' ');
+}
+
+const hasAnyFilter = (f) => ['acaRef', 'year', 'incharge', 'customer', 'procStatus'].some((k) => (f[k] || []).length) || f.amountColumn || f.expiryFrom || f.expiryTo;
+
+// ---------------------------------------------------------------------------------
+// FOLLOW-UP QUESTIONS in one chat: "only completed", "add billed", "now for JSW", "also SAIL", "expiring next month",
+// "remove billed", "remove the date filter", "any status". The page sends the report that is on screen (its columns and filters);
+// a follow-up changes only what it names and keeps the rest. A question that clearly starts a new report ("show customer and
+// value of tata", "start over") is read on its own, as before.
+// ---------------------------------------------------------------------------------
+const FILTER_KEYS = ['acaRef', 'year', 'incharge', 'customer', 'procStatus'];
+const FOLLOW_HELP = 'I could not tell what to change in the report above. Try: "only completed", "add billed", "now for JSW", "also SAIL", "expiring next month", "remove billed", or "any status".';
+
+// The report on screen, checked: only known columns, real-looking filters.
+function cleanPrevious(previous) {
+  if (!previous || typeof previous !== 'object') return null;
+  const known = reportColumns();
+  const columns = (Array.isArray(previous.columns) ? previous.columns : []).map((c) => known.find((k) => k.column === c)).filter(Boolean);
+  if (!columns.length) return null;
+  const f = previous.filters && typeof previous.filters === 'object' ? previous.filters : {};
+  const list = (v) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string').slice(0, 500);
+  const money = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? '' : Number(v));
+  const filters = {
+    ...emptyFilters(),
+    acaRef: list(f.acaRef), year: list(f.year), incharge: list(f.incharge), customer: list(f.customer), procStatus: list(f.procStatus),
+    amountColumn: typeof f.amountColumn === 'string' ? f.amountColumn : '', amountMin: money(f.amountMin), amountMax: money(f.amountMax),
+    expiryFrom: validDay(f.expiryFrom), expiryTo: validDay(f.expiryTo),
+  };
+  if (!(config.listColumns || []).some((c) => c.type === 'money' && c.column === filters.amountColumn)) Object.assign(filters, { amountColumn: '', amountMin: '', amountMax: '' });
+  return { columns, filters };
+}
+
+function amountParts(f) {
+  const lo = f.amountMin !== '' && f.amountMin !== null;
+  const hi = f.amountMax !== '' && f.amountMax !== null;
+  if (!f.amountColumn || (!lo && !hi)) return [];
+  const col = (config.listColumns || []).find((c) => c.column === f.amountColumn);
+  // "above 50 lakhs" is stored as 5000000.01 and "below 50 lakhs" as 4999999.99 (so the limit itself is not included)
+  const strictLo = lo && Math.round(Number(f.amountMin) * 100) % 100 === 1;
+  const strictHi = hi && Math.round(Number(f.amountMax) * 100) % 100 === 99;
+  const a = lo ? rupees(strictLo ? Math.round(Number(f.amountMin)) : f.amountMin) : '';
+  const b = hi ? rupees(strictHi ? Math.round(Number(f.amountMax) + 0.01) : f.amountMax) : '';
+  const how = lo && hi ? `between ${a} and ${b}` : lo ? `${strictLo ? 'above' : 'from'} ${a}` : `${strictHi ? 'below' : 'up to'} ${b}`;
+  return [`Amount: ${col ? col.label : 'Amount'} ${how}`];
+}
+
+// "Columns: ... | filters" for a set of columns and filters.
+function describe(columns, filters) {
+  const f = finish(filters, [], 'follow', amountParts(filters));
+  return `Columns: ${columns.map((c) => c.label).join(', ')} | ${f.empty ? 'No filter (all projects)' : f.summary}`;
+}
+
+// Is this a follow-up to the report on screen, or a new report?
+function followMode(text) {
+  const lower = text.toLowerCase();
+  if (/\b(start over|start again|new report|new question|from scratch|reset)\b/.test(lower)) return 'fresh';
+  const cue = /^\s*(?:and|also|now|then|ok(?:ay)?|so|next|add|plus|but|only|just|what about|how about|same|those|these|them|that|it|instead|change|replace|remove|hide|drop|without|exclude|delete|clear|ignore|keep|narrow|make|any|all customers|all status)\b/.test(lower)
+    || /\b(those|these|them|same|above|earlier|previous|that one|too|as well|also)\b/.test(lower);
+  if (cue) return 'follow';
+  if (/\b(show|give|list|display|report|fetch|get|print|columns?)\b/.test(lower)) return 'fresh';
+  return findReportColumns(lower, []).columns.length ? 'fresh' : 'follow'; // "tata", "completed ones", "value above 50 lakhs" refine; "customer and billed of tata" is a new report
+}
+
+const CLEAR_KEYS = {
+  customer: /\b(customers?|clients?|compan(?:y|ies))\b/, incharge: /\b(managers?|incharges?|in-charges?|pms?)\b/, procStatus: /\b(status(?:es)?|procurement)\b/,
+  year: /\b(years?|fy|financial)\b/, expiry: /\b(dates?|expiry|expiring|due)\b/, amount: /\b(amounts?|values?|billed|unbilled)\b/, acaRef: /\b(job[- ]?codes?|aca|ref)\b/,
+};
+function clearFilter(filters, key) {
+  if (key === 'expiry') Object.assign(filters, { expiryFrom: '', expiryTo: '' });
+  else if (key === 'amount') Object.assign(filters, { amountColumn: '', amountMin: '', amountMax: '' });
+  else filters[key] = [];
+}
+
+// Applies a follow-up to the report on screen with the quick reader. Returns { changed, plan }.
+function followUp(text, all, now, prev) {
+  const lower = text.toLowerCase();
+  const adding = /\b(also|plus|as well|too|along with|in addition|add|include|including)\b/.test(lower) || /^\s*and\b/.test(lower);
+  const filters = JSON.parse(JSON.stringify(prev.filters));
+  let columns = [...prev.columns];
+  const changes = [];
+  let understood = false;
+  let head = text;
+
+  // "any status", "all customers", "all projects": that filter (or all of them) is switched off
+  head = head.replace(/\b(?:all|any|every)\s+(customers?|clients?|managers?|incharges?|status(?:es)?|years?|dates?)\b/gi, (m, w) => {
+    const key = /customer|client/i.test(w) ? 'customer' : /manager|incharge/i.test(w) ? 'incharge' : /status/i.test(w) ? 'procStatus' : /year/i.test(w) ? 'year' : 'expiry';
+    clearFilter(filters, key); changes.push(`${key === 'expiry' ? 'Due Date' : LABELS[key] || key} filter removed`); understood = true;
+    return ' ';
+  });
+  if (/\ball projects\b/i.test(head)) {
+    ['acaRef', 'year', 'incharge', 'customer', 'procStatus', 'expiry', 'amount'].forEach((k) => clearFilter(filters, k));
+    changes.push('all filters removed'); understood = true;
+    head = head.replace(/\ball projects\b/gi, ' ');
+  }
+
+  // "remove billed" (a column) / "remove the date filter" (a filter)
+  const rm = /\b(remove|hide|drop|without|exclude|delete|clear|ignore|forget)\b/i.exec(head);
+  if (rm) {
+    const target = head.slice(rm.index + rm[0].length).toLowerCase();
+    head = head.slice(0, rm.index);
+    understood = true;
+    if (/\b(filters?|conditions?|limits?|restrictions?)\b/.test(target)) {
+      Object.entries(CLEAR_KEYS).forEach(([key, re]) => { if (re.test(target)) { clearFilter(filters, key); changes.push(`${key === 'expiry' ? 'Due Date' : key === 'amount' ? 'Amount' : LABELS[key]} filter removed`); } });
+    } else {
+      const gone = findReportColumns('show ' + target, []).columns;
+      const left = columns.filter((c) => !gone.some((g) => g.column === c.column));
+      if (gone.length && left.length) { columns = left; changes.push(`removed ${gone.map((g) => g.label).join(', ')}`); }
+    }
+  }
+
+  // what is asked for (the little opening words are taken off; a "show" is put back so the column reader works)
+  head = head.replace(/^\s*(?:(?:and|also|now|then|ok(?:ay)?|so|next|but|please|just|only|add|plus|include|including|what about|how about|same(?: for| but| with)?|instead|change(?: it| that)? to|replace(?: it| that)? with|show me|show|give me|give|filter(?: by)?|keep)\b[\s,:;-]*)+/i, '')
+    .replace(/\b(?:too|as well|also)\s*$/i, '').trim();
+  let plan = null;
+  if (head) {
+    plan = reportPlan('show ' + head, all, now);
+    FILTER_KEYS.forEach((key) => {
+      const found = plan.filters[key] || [];
+      if (!found.length) return;
+      understood = true;
+      const before = filters[key];
+      filters[key] = adding ? [...new Set([...before, ...found])] : found;
+      if (JSON.stringify(before) !== JSON.stringify(filters[key])) changes.push(`${LABELS[key]}: ${shorten(filters[key])}`);
+    });
+    if (plan.filters.amountColumn) {
+      understood = true;
+      Object.assign(filters, { amountColumn: plan.filters.amountColumn, amountMin: plan.filters.amountMin, amountMax: plan.filters.amountMax });
+      changes.push(((/Amount: [^|]*/.exec(plan.summary) || [])[0] || amountParts(filters)[0] || 'amount condition').trim());
+    }
+    if (plan.filters.expiryFrom || plan.filters.expiryTo) {
+      understood = true;
+      filters.expiryFrom = plan.filters.expiryFrom;
+      filters.expiryTo = plan.filters.expiryTo;
+      changes.push(`Due Date: ${filters.expiryFrom ? show(filters.expiryFrom) : 'any'} to ${filters.expiryTo ? show(filters.expiryTo) : 'any'}`);
+    }
+    if (!plan.defaulted) {
+      understood = true;
+      const merged = adding ? [...columns, ...plan.columns.filter((n) => !columns.some((c) => c.column === n.column))] : plan.columns;
+      if (merged.map((c) => c.column).join('|') !== columns.map((c) => c.column).join('|')) changes.push(`columns: ${merged.map((c) => c.label).join(', ')}`);
+      columns = merged;
+    }
+  }
+  if (!understood) return { changed: false, plan: null };
+  const notes = [...new Set([...(plan ? plan.notes : []).filter((n) => n !== NOTHING_FOUND && !/^No columns were named/.test(n)),
+    changes.length ? `Follow-up on the report above: ${changes.join('; ').replace(/\.*$/, '')}.` : 'That is already the case in the report above.'])];
+  return { changed: true, plan: { empty: false, columns, defaulted: false, filters, summary: describe(columns, filters), notes, via: 'follow', followUp: true } };
+}
+
+// The local AI, for a question the quick reader could not read. Returns { ok: true, plan } or { ok: false, note, soft? }.
+async function planByAi(text, all, now, context = '') {
+  const ai = aiSettings();
+  const answer = await askOllama(text, all, now, context);
+  if (!answer.ok) return { ok: false, note: answer.note };
+  const form = cleanForm(answer.form);
+  const plan = reportPlan(formToSentence(form), all, now); // the same checks as a typed question
+  const asked = [...form.customers, ...form.managers, ...form.jobCodes];
+  const found = ['customer', 'incharge', 'acaRef'].some((k) => (plan.filters[k] || []).length);
+  if (asked.length && !found) {
+    return { ok: true, plan: { empty: true, columns: [], defaulted: false, filters: plan.filters, summary: '', via: 'ai',
+      notes: [`I could not find "${asked.join('", "')}" among the customers, project managers or job codes. Check the spelling.`] } };
+  }
+  if (plan.empty || (!hasAnyFilter(plan.filters) && !form.columns.length && !form.allColumns)) return { ok: false, soft: true, note: 'The local AI could not make a report from that either.' };
+  return { ok: true, plan: { ...plan, via: 'ai', notes: [...new Set([...plan.notes, `Read with the local AI (${ai.model}). Please check the filters above.`])] } };
+}
+
+// The one function the Custom tab uses now. `previous` = { columns: [column names], filters } of the report on screen (or null);
+// `fresh` = true when the person clicked an example or a Recents line (always a new report).
+// Order: follow-up (quick reader) -> new report (quick reader) -> the local AI only when the quick reader is stuck.
+async function reportPlanSmart(question, all, now = new Date(), previous = null, fresh = false) {
+  const text = String(question || '').trim().slice(0, 500);
+  if (!text) throw userError('Type what report you want first.');
+  const ai = aiSettings();
+  const prev = fresh ? null : cleanPrevious(previous);
+
+  if (/^\s*(?:start over|start again|new report|new question|from scratch|reset)[\s.!]*$/i.test(text)) {
+    return { empty: true, reset: true, columns: [], defaulted: false, filters: emptyFilters(), summary: '', via: 'follow',
+      notes: ['Starting a new report. Tell me which columns you want and which projects, for example: "customer, value and billed of tata".'] };
+  }
+  if (prev && followMode(text) === 'follow') {
+    const result = followUp(text, all, now, prev);
+    if (result.changed && !ai.always) return result.plan;
+    if (!ai.enabled) return { empty: true, columns: [], defaulted: false, filters: prev.filters, summary: '', notes: [FOLLOW_HELP], via: 'follow' };
+    const viaAi = await planByAi(text, all, now, describe(prev.columns, prev.filters));
+    if (viaAi.ok) return { ...viaAi.plan, followUp: true };
+    if (result.changed) return result.plan; // ai.always, but the AI failed: the quick reader's answer is still good
+    return { empty: true, columns: [], defaulted: false, filters: prev.filters, summary: '', notes: [FOLLOW_HELP, viaAi.note], via: 'follow' };
+  }
+
+  const rules = reportPlan(text, all, now);
+  const stuck = rules.empty || rules.notes.some((n) => /could not read an amount/i.test(n));
+  if (!ai.enabled || (!ai.always && !stuck)) return rules;
+  const viaAi = await planByAi(text, all, now);
+  if (viaAi.ok) return viaAi.plan;
+  return { ...rules, notes: [...(viaAi.soft ? rules.notes : rules.notes.filter((n) => n !== NOTHING_REPORT)), viaAi.note] };
+}
+
+// Loads the model into memory when the server starts, so the first question is not slow. Does nothing if Ollama is off.
+function warmUp() {
+  const ai = aiSettings();
+  if (!ai.enabled) return;
+  fetch(`${String(ai.url).replace(/\/+$/, '')}/api/generate`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: ai.model, prompt: '', stream: false, keep_alive: '30m' }),
+  }).catch(() => {});
+}
+
+module.exports = { askToFilters, parseByRules, reportPlan, reportPlanSmart, reportColumns, warmUp };

@@ -1,5 +1,5 @@
 // The Projects tab: loads the data and joins together filters, summary cards, table, details and charts.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { postJSON, jsonPost, formatValue, inr, shortInr, plain } from './util';
 import { downloadExcel } from './download';
 import Filters, { FILTERS, filterText, filterLabels } from './filters';
@@ -12,6 +12,7 @@ const emptyFilters = (settings) => ({
   amountColumn: (settings.listColumns.find((c) => c.type === 'money') || {}).column || '', amountMin: '', amountMax: '',
 });
 const NO_WORDS = [];
+const MIN_TABLE = 220; // the smallest table height (px) before the page is allowed to scroll
 const NOTHING = { rows: [], count: 0, totals: {}, statusCounts: [] };
 
 // Ticking EVERY option is the same as ticking none, so an empty list is sent.
@@ -146,6 +147,30 @@ export default function ProjectsView({ settings, active, view, dataVersion, onEd
   const [selected, setSelected] = useState(null);
   const [downloadError, setDownloadError] = useState('');
 
+  // FIT TO ONE SCREEN: the table box (and the details box beside it, which uses the same height) gets exactly the height that
+  // is left in the window: below the header, tabs, summary bar and search box, and above the status line with the Download button.
+  // style.css only has an estimate of that space, which could be a few pixels too big and make the whole page scroll.
+  const mainRef = useRef(null);
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main || view !== 'projects') return undefined;
+    const fit = () => {
+      const layout = main.querySelector('.layout');
+      if (!layout) return;
+      const foot = main.querySelector('.status-row');
+      const footH = foot ? foot.offsetHeight + (parseFloat(getComputedStyle(foot).marginTop) || 0) : 0;
+      const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+      const top = layout.getBoundingClientRect().top + window.scrollY;
+      const room = Math.floor(window.innerHeight - top - footH - pad - 2);
+      main.style.setProperty('--table-h', Math.max(MIN_TABLE, room) + 'px');
+    };
+    fit();
+    const watch = new ResizeObserver(fit); // the search box, the status line or the summary bar change height
+    watch.observe(main);
+    window.addEventListener('resize', fit);
+    return () => { watch.disconnect(); window.removeEventListener('resize', fit); main.style.removeProperty('--table-h'); };
+  }, [view]);
+
   // New figures (or a changed filter) close the details box.
   useEffect(() => { setSelected(null); setDownloadError(''); }, [data, filters]);
 
@@ -184,7 +209,7 @@ export default function ProjectsView({ settings, active, view, dataVersion, onEd
   return (
     <div className={'page' + (active ? '' : ' hidden')}>
       <Filters settings={settings} filters={filters} options={options} update={update} reset={resetAll} />
-      <main className={(chips.length ? 'has-chips ' : '') + 'view-' + view}>
+      <main ref={mainRef} className={(chips.length ? 'has-chips ' : '') + 'view-' + view}>
         <Summary settings={settings} count={count} totals={totals} />
         {view === 'projects' && <SearchRow search={search} onSearch={setSearch} />}
         {chips.length > 0 && (

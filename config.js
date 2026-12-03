@@ -3,6 +3,11 @@
 // Names must match your tables and columns EXACTLY.
 // ---------------------------------------------------------------
 module.exports = {
+  // LOCAL AI for the Custom tab (Ollama + Qwen 2.5, runs on this PC, nothing goes to the internet).
+  // It is only asked when the quick reader understood nothing. enabled: false switches it off. always: true asks it every time.
+  // Install: https://ollama.com, then in a command window:  ollama pull qwen2.5:3b   (bigger and slower: qwen2.5:7b)
+  ai: { enabled: true, url: 'http://127.0.0.1:11434', model: 'qwen2.5:3b', timeoutSeconds: 30, always: false },
+
   // SPEED. allView = the one big view made by create_views.sql. With it, every question reads the table ONCE instead of once per year view.
   // Remove this line to go back to the old way. cacheSeconds = how long the same question is answered from memory (0 = off).
   allView: 'v_all_projects',

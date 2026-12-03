@@ -150,7 +150,10 @@ app.get('/api/export/project', wrap(async (req, res) => {
 app.post('/api/report', wrap(async (req, res) => {
   const question = req.body && typeof req.body.question === 'string' ? req.body.question : '';
   const all = await queries.getOptions(pool, readFilters({})); // every real name, to check spelling
-  const plan = ask.reportPlan(question, all);
+  // `previous` = the report on screen (columns + filters) so a follow-up question can change just part of it; `fresh` = a new report
+  const previous = req.body && req.body.previous && typeof req.body.previous === 'object' ? req.body.previous : null;
+  const fresh = Boolean(req.body && req.body.fresh);
+  const plan = await ask.reportPlanSmart(question, all, new Date(), previous, fresh); // follow-up, new report, then the local AI if stuck
   if (plan.empty) return res.json(plan);
   const filters = readFilters(plan.filters);
   const data = await queries.getReport(pool, filters, plan.columns.map((c) => c.column));
@@ -337,5 +340,6 @@ async function checkSetup() {
 checkSetup().then(() => {
   app.listen(PORT, HOST, () => {
     console.log(`Connected to MySQL. Open http://localhost:${PORT} in your browser.`);
+    ask.warmUp(); // loads the local AI model (if Ollama is running) so the first question is quick
   });
 });

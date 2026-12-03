@@ -5,6 +5,8 @@ import { downloadExcel } from './download';
 import { DownloadIcon } from './details';
 
 const EXAMPLES = ['customer, value and billed of tata', 'incharge and unbilled value expiring next month', 'all columns of completed projects', 'customer, po expiry date for FY 2025-26 with value above 50 lakhs'];
+// Ideas shown under the newest report: each one is a follow-up that changes only part of that report.
+const FOLLOW_UPS = ['only completed ones', 'add billed and unbilled', 'expiring next month', 'value above 50 lakhs'];
 const HISTORY_KEY = 'acapl_custom_history';
 const HISTORY_MAX = 12;
 
@@ -88,6 +90,17 @@ function Report({ r }) {
   );
 }
 
+// The report a follow-up question builds on: the newest good report of this chat ("start over" ends the chain).
+function lastReport(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const r = messages[i].result;
+    if (!r) continue;
+    if (r.reset) return null;
+    if (!r.empty && r.filters && r.columns) return { question: messages[i].question, filters: r.filters, columns: r.columns.map((c) => c.column) };
+  }
+  return null;
+}
+
 // The text of an answer that is not a report.
 const plainAnswer = (m) => (m.error ? 'Could not make the report: ' + m.error : (m.result.notes || []).join(' ') || 'I could not understand that.');
 
@@ -110,17 +123,20 @@ export default function CustomView({ active }) {
     if (messages.length) chat.current.scrollTop = Math.max(0, answers[answers.length - 1].offsetTop - 8);
   }, [messages]);
 
-  const ask = async (question) => {
+  // fresh = true for the examples and the Recents list: they are always a NEW report. A typed question after a report is a follow-up
+  // when it reads like one ("only completed", "add billed", "now for JSW"); the server decides that.
+  const ask = async (question, fresh = false) => {
     const q = question.trim();
     if (!q || busy) return;
+    const previous = fresh ? null : lastReport(messages);
     const id = nextId.current++;
     setText(''); setBusy(true);
     setMessages((m) => [...m, { id, question: q }]);
     const answer = (patch) => setMessages((m) => m.map((x) => (x.id === id ? { ...x, ...patch } : x)));
     try {
-      const r = await postJSON('/api/report', { question: q });
+      const r = await postJSON('/api/report', { question: q, previous, fresh });
       answer({ result: r });
-      if (!r.empty) setHistory((h) => [q, ...h.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, HISTORY_MAX));
+      if (!r.empty && !r.followUp) setHistory((h) => [q, ...h.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, HISTORY_MAX));
     } catch (err) { answer({ error: err.message }); }
     setBusy(false);
   };
@@ -137,7 +153,7 @@ export default function CustomView({ active }) {
           {!history.length && <p className="chat-side-empty">Your requests will appear here.</p>}
           {history.map((q) => (
             <div className="chat-side-row" key={q}>
-              <button type="button" className="chat-side-item" title={q} onClick={() => ask(q)}>{q}</button>
+              <button type="button" className="chat-side-item" title={q} onClick={() => ask(q, true)}>{q}</button>
               <button type="button" className="chat-side-del" title="Remove from history" aria-label={'Remove from history: ' + q} onClick={() => setHistory((h) => h.filter((x) => x !== q))}>&times;</button>
             </div>
           ))}
@@ -146,13 +162,13 @@ export default function CustomView({ active }) {
       </aside>
       <section className="custom-card">
         <h3>Custom report</h3>
-        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns.</p>
+        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns. After a report you can ask follow-up questions in the same chat, for example: <em>only completed</em>, <em>add billed</em>, <em>now for JSW</em>, <em>remove billed</em>.</p>
         <div id="custom-chat" className="chat" role="log" aria-live="polite" ref={chat}>
           <div className="chat-msg bot">
             <p className="chat-line">Tell me which columns you want and which projects. I will make a report with just those columns. Try one of these:</p>
-            <div className="chat-chips">{EXAMPLES.map((q) => <button type="button" className="chat-chip" key={q} onClick={() => ask(q)}>{q}</button>)}</div>
+            <div className="chat-chips">{EXAMPLES.map((q) => <button type="button" className="chat-chip" key={q} onClick={() => ask(q, true)}>{q}</button>)}</div>
           </div>
-          {messages.map((m) => (
+          {messages.map((m, i) => (
             <div className="chat-pair" key={m.id}>
               <div className="chat-msg user">{m.question}</div>
               <div className="chat-user-actions"><CopyButton getText={() => m.question} title="Copy my question" /></div>
@@ -161,12 +177,18 @@ export default function CustomView({ active }) {
                   : !m.result ? 'Preparing the report...'
                   : m.result.empty ? <p className="chat-line">{plainAnswer(m)}</p>
                   : <Report r={m.result} />}
+                {i === messages.length - 1 && !busy && m.result && !m.result.empty && (
+                  <div className="chat-chips" aria-label="Follow-up questions">
+                    <span className="chat-small">Follow-up:</span>
+                    {FOLLOW_UPS.map((f) => <button type="button" className="chat-chip" key={f} onClick={() => ask(f)}>{f}</button>)}
+                  </div>
+                )}
               </div>
             </div>
           ))}
         </div>
         <form id="custom-form" className="chat-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-          <input ref={input} id="custom-input" type="text" maxLength={500} placeholder="Example: incharge and unbilled value expiring next month" aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+          <input ref={input} id="custom-input" type="text" maxLength={500} placeholder={lastReport(messages) ? 'Follow-up, for example: only completed, add billed, now for JSW' : 'Example: incharge and unbilled value expiring next month'} aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
           <button id="custom-send" className="btn" type="submit" disabled={busy}>Send</button>
           <button id="custom-clear" className="btn btn-light" type="button" title="Remove the messages on this page" onClick={clearChat} disabled={busy}>Clear chat</button>
         </form>
