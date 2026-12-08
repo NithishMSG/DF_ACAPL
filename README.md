@@ -1,22 +1,22 @@
-# Data Filtering: Adarsha Control and Automation Limited
+# Adarsha Insight (Data Filtering): Adarsha Control and Automation Limited
 
-A web app that runs on your own computer. It reads the project list from a MySQL database and shows it in a table with filters, a Charts tab, Excel downloads, a Custom report tab, and an Entry tab.
+A web app that runs on your own computer (project folder `DF_ACAPL`). It reads the project list from a MySQL database and shows it in a table with filters, a Charts tab, Excel downloads, a Custom report tab, and an Entry tab.
 
 The data now comes from ONE table that holds all the years. The app does not read that table directly: it reads read-only **views** made by `create_views.sql` (see "New database" below). The column names on the page are the column names of that table (Job-Code No., Project Manager, Customer Name, Order Amt., ...).
 
 ## What it does
 
 - **Projects tab**
-  - **Table** with 8 columns: Job-Code No., Project Manager, Customer Name, Job-Code Desc, Segment, Order Amt., Billed Amt., Un-Billed Amt. Click a column title to sort (A to Z, Z to A, off). The Total row at the bottom adds up all matching projects.
-  - **Filters** on the left: Job-Code No., Year, Project Manager, Customer Name, Segment, Procurement Status (each a tick-box list with Search, Select all, Clear and Done), Amount (Order / Billed / Un-Billed, from and to) and Due Date (from and to). The Year is worked out from the end of the Job-Code No. (`ACAPL/78/14-15` is 2014-15).
-  - **Summary bar** above the table: number of projects and the totals of Order, Billed and Un-Billed, with the Billed and Un-Billed share. One **chip** for each active filter (click it to remove it).
+  - **Table** with 8 columns: Job-Code No., Project Manager, Customer Name, Job-Code Desc, Segment, Order Amt., Billed Amt., Un-Billed Amt. Click a column title to sort (A to Z, Z to A, off). The Total row at the bottom adds up all matching projects. The table box is sized to fill the rest of the window, so the page itself does not scroll. Only the first 200 rows are drawn at once; more are drawn as you scroll down.
+  - **Filters** on the left: Job-Code No., Year, Project Manager, Customer Name, Segment, Procurement Status (each a tick-box list with Search, Select all, Clear and Done), Amount (Order / Billed / Un-Billed, with the From and To boxes one above the other so long amounts stay readable) and Due Date (from and to). The filter column is a card that always fits the window height, with the Reset Filters button pinned at its bottom; on short windows the boxes and spacing get slightly smaller. The Year is worked out from the end of the Job-Code No. (`ACAPL/78/14-15` is 2014-15).
+  - **Summary bar** above the table: number of projects and the totals of Order, Billed and Un-Billed, with the Billed and Un-Billed share. (The small filter "chips" are switched off in `style.css`; the filter column shows what is active.)
   - **Search box** under the summary bar: keeps only the rows that contain what you type. Several words must all match, matches are highlighted, and the Total and the summary follow the rows shown. It searches the table columns only.
   - **Full details:** click a row to see 17 fields (Job-Code No., Job-Code Desc, Customer Name, End User, Segment, Division, Job-Code Type, Order No., Order Date, Order Amt., Billed Amt., Un-Billed Amt., Expired Amt., Due Date, Project Manager, Sales Exec., Planning Remarks) and a Billing Progress bar. Empty fields are left out. The **Edit** button opens the project in the Entry tab.
   - **Download** button at the bottom right under the table (see Excel downloads).
 - **Billed and Un-Billed fill each other.** When one of the two is empty and the Order Amt. and the other one are there: Un-Billed = Order - Billed, and Billed = Order - Un-Billed (never below 0). An amount that is stored is never changed, and when both are empty they stay empty. This is used everywhere (table, totals, summary, amount filter, details, Excel, Custom tab). Your data in MySQL is not changed. To switch it off add `fillAmounts: false` to `config.js`.
-- **Charts tab** (right after the Projects tab): three cards. The filters on the left and the summary bar above narrow every chart. The charts are drawn with [Chart.js](https://www.chartjs.org). The line chart and PO Expiry are stacked in the left column and are exactly the same width; Projects by Segment fills the whole right column (as tall as the other two together). Under 1100 px wide the three cards are stacked.
+- **Charts tab** (right after the Projects tab): three cards. The filters on the left and the summary bar above narrow every chart. The charts are drawn with [Chart.js](https://www.chartjs.org). Row 1 has Monthly Manager Performance (wide) and PO Expiry (narrow, the same height); row 2 has Projects by Segment across the whole width. Under 1100 px wide the three cards are stacked.
   - **Monthly Manager Performance:** a line chart of the **number of projects** and the **project value (Order Amt.)** for each month of one **financial year** (April to March, written like the Year filter: `2025-26`). The card header has a **Year** list of financial years, a **Manager** list (All managers or one Project Manager) and a **Line / Combo** switch (Combo = value as bars + projects line). Three small cards show Total Projects, Total Project Value, and Avg Value / Project with the peak month. Each project is counted in the month of its **Due Date** (the average per month of the running financial year uses the months since April), the month the PO expires (`monthlyDateColumn` in `config.js`; write `'Order Date'` there to count by the month of ordering instead). These two lists only change this chart.
-  - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted). Past months are red, this month has a blue dot.
+  - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted). The twelve months are tiles (4 across, 3 down): the month name, the count in the middle; a month that has POs has a dark outline, past months are pink with red numbers, and this month has a blue ring.
   - **Projects by Segment:** one bar for every Segment, with a **Count / Value** switch. The box scrolls when there are many segments. A project you selected on the Projects tab has its segment outlined.
   - The Billing progress doughnut, Project Managers and Top Customers charts are no longer on the Charts tab. Use the Project Manager, Customer Name and Segment filters on the left instead.
 - **Excel downloads** (a Save window opens first: type a new file name and click **Browse and save...** to choose the folder in Chrome or Edge; other browsers save to the Downloads folder):
@@ -24,7 +24,7 @@ The data now comes from ONE table that holds all the years. The app does not rea
   - one project (the Download button in the details box),
   - a Custom report (the Download button under the report).
 
-  The table file and the project file contain the 17 fields listed above, in that order. The table file has a Total row.
+  The table file and the project file contain the 17 fields listed above, in that order. The table file and the Custom report have a **Total row that is a live Excel formula** (`SUBTOTAL`): when you use the Excel filter arrows in the downloaded file, the Total follows the rows you left visible. The Excel filter only narrows what was downloaded; the filters on the page filter in MySQL.
 - **Custom tab** (a chat box for reports): say which columns you want and which projects, and you get a table with just those columns, a Total row for the money columns, a Download button (Excel), and a history of your questions on the left. Examples:
   - `customer name, order amt. and billed amt. of tata`
   - `project manager and un-billed amt. due next month`
@@ -36,6 +36,10 @@ The data now comes from ONE table that holds all the years. The app does not rea
   No columns named = the main table columns. The columns you can ask for are the ones in `config.js` (`listColumns` and `exportExtraColumns`). Conditions are written in plain words (names, status, year, amounts, due dates) and spelling mistakes are repaired.
 
   **One chat, follow-up questions.** After a report you can keep asking in the same chat, like talking to an assistant. A follow-up changes only what you name and keeps the rest of the report on screen: `only completed`, `add billed`, `now for JSW`, `also SAIL`, `expiring next month`, `remove billed`, `any status`. Columns can also be named by position: `just the first two columns`, `last column`, `2nd and 3rd column`, `remove the first column`. `start over` begins a new report.
+
+  **Everyday wording.** The reader also understands chatty, text-speak and Hinglish questions (`pls show me whats left to bill`, `kitne projects`, `biggest projects`, `second highest order value`, `50 lakhs and above`). `intent.js` rewrites them into the wording the quick reader knows and tells you in the report notes what it changed. Greetings and thanks get a short chat reply. Settings: `intent` in `config.js`.
+
+  **Skills file.** `skills/ai-skills.md` lets you add your own **Shortcuts** (a phrase that means something else, with `{today}`, `{fy}` ... placeholders), **Rules**, **Words** and **Examples** for the Custom tab and the local AI, without touching code. The file is re-read when it changes. Month ranges such as `between january 2027 and march 2027` are understood without the file.
 
   **Sort, top N, group and answers.** `sort by due date`, `highest value first`, `top 5 by value`, `bottom 3 by billed`, `total value per customer`, `manager wise total unbilled`, `how many projects are completed?`, `total billed of tata`, `average value`, `which customer has the highest value?`. These also work as follow-ups (`top 3`, `per customer`), and can be taken away again (`remove the grouping`, `remove the sorting`). The Excel download of a report has the same sorting, grouping and top N as the screen. See "Custom tab: what it understands".
 - **Entry tab** (password protected): a form to add, update and delete projects, with the same Billed / Un-Billed fill while you type. **With the read-only views it cannot save anything** (see Safety).
@@ -85,6 +89,7 @@ The table keeps its amounts and dates as text and has no Year column, so the app
    - `entryFields`: the kind of box each column gets in the Entry tab.
    - `allView` and `cacheSeconds`: speed. With `allView: 'v_all_projects'` every question reads the table once instead of once per year view; the same question is answered from memory for `cacheSeconds` seconds.
    - `ai`: the optional local AI of the Custom tab (see below).
+   - `intent`: the everyday-wording reader of the Custom tab (all optional: `{ enabled, hinglish, aiWhenUnclear, aiHints, minUnexplained }`; `enabled: false` switches it off).
 
 ## Run
 
@@ -101,7 +106,7 @@ taskkill /F /IM node.exe
 node server.js
 ```
 
-The page is written in **React** (the `src` folder). `public/react-app.js` is the built result.
+The page is written in **React** (the `src` folder). `public/react-app.js` is the built result. The Projects tab asks the server one question (`/api/page`) for the filter lists and the rows together, and the Charts numbers (`/api/charts`) are asked for only while the Charts tab is open, or 1.5 seconds after the last filter change.
 
 - After changing `public/style.css` or `public/index.html`: press Ctrl+F5.
 - After changing anything in `src`: run `npm install` (first time only), then `npm run build`, restart the server, then press Ctrl+F5.
@@ -117,7 +122,14 @@ Unit tests are in the `test` folder. They use Node's built-in test runner (nothi
 npm test
 ```
 
-You should see `# fail 0` at the end (112 tests, about 2 seconds). What is tested: `skills.test.js` (sort, top N, group, answers), `ask.test.js` (columns, names, status, amounts, dates, spelling, follow-ups, column positions), `queries.test.js` (the SQL and its parameters, injection safety, sort / limit / group, cache), `excel.test.js` (the .xlsx files), `util.test.js` (the page helpers in `src/util.js`), `config.test.js` (the settings agree with each other), `server.test.js` (the web routes). Run `npm test` after every change to `config.js`, `ask.js`, `skills.js`, `queries.js`, `server.js` or `excel.js`. The tests do not cover how the page looks in the browser, the real MySQL server, or the real local AI.
+You should see `# fail 0` at the end (a few hundred tests, a few seconds). What is tested: `skills.test.js` (sort, top N, group, answers), `ask.test.js` (columns, names, status, amounts, dates, spelling, follow-ups, column positions), `queries.test.js` (the SQL and its parameters, injection safety, sort / limit / group, cache), `excel.test.js` (the .xlsx files), `util.test.js` (the page helpers in `src/util.js`), `config.test.js` (the settings agree with each other), `server.test.js` (the web routes), `intent.test.js` and `skills_md.test.js` (the everyday-wording reader and the skills file). Run `npm test` after every change to `config.js`, `ask.js`, `skills.js`, `queries.js`, `server.js` or `excel.js`. The unit tests do not cover how the page looks in the browser, the real MySQL server, or the real local AI.
+
+Two more suites run against your real database (read-only, unless stated):
+
+- `npm run test:system` (folder `system`): data accuracy, speed and load, security and lockout, the local AI, and the Entry write tests on a TEST COPY. It starts its own copy of the server on a spare port, so the normal server on port 3000 is not touched.
+- `npm run test:e2e` (folder `e2e`): a real browser (Playwright) opens the page. First time only: `npm install -D @playwright/test` and `npx playwright install chromium`. See `e2e/README_e2e.txt`.
+
+The Custom tab's everyday-wording reader is connected to `ask.js` once by running `node add-intent.js` (it backs `ask.js` up first and is safe to run twice). Run `npm test` after it.
 
 ## Project files
 
@@ -132,6 +144,12 @@ server.js           web server, Entry password and lock, Excel routes, /api/repo
                     and /vendor (serves Chart.js from node_modules)
 queries.js          all database queries (view, filter, Billed/Un-Billed fill, add, edit, delete)
 ask.js              turns a typed Custom-tab request into columns + filters (also follow-ups and the local AI)
+intent.js           everyday-wording reader (chatty, text-speak, Hinglish) in front of ask.js
+add-intent.js       run once: connects intent.js to ask.js with one appended line
+skills-md.js        reads skills/ai-skills.md (your own shortcuts, rules, words, examples)
+skills/ai-skills.md the skills file you can edit
+system/             system tests (npm run test:system)
+e2e/                browser tests (npm run test:e2e)
 skills.js           the Custom-tab skills: sort, top N, group and total, answers (how many, total, average, highest)
 fix_project_manager_names.sql   one-time MySQL script that merges different spellings of a Project Manager (run it yourself; the app does not use it)
 excel.js            builds the .xlsx download files
@@ -151,9 +169,10 @@ src/                the React source code of the page
   chartkit.js       Chart.js colours and drawing extras
 public/
   index.html        an almost empty page that loads the app
-  style.css         all the styling in one file (later sections win)
+  style.css         all the styling in one file (later sections win; the newest blocks are at the end)
   react-app.js      GENERATED by npm run build; never edit it
   logo.png          company logo
+  app-logo.svg, favicon.ico, favicon-32.png, apple-touch-icon.png   the app icon
 ```
 
 ## Custom tab: what it understands
@@ -196,6 +215,9 @@ public/
 | Totals or filters look wrong for amounts or dates | The amounts or dates in the table are written in a form the views do not understand. Send a few sample rows so the views can be extended |
 | Charts look plain or old | Chart.js is not loading. Open http://localhost:3000/vendor/chart.umd.js: it should show code. If it says "Cannot GET", run `npm install chart.js@4.4.7`, restart `node server.js`, then press Ctrl+F5 |
 | The page is blank, or the filters and table are missing | `public\index.html` is old or a wrong file was copied into it. Its first line must be `<!DOCTYPE html>`. Then press Ctrl+F5 |
+| The Reset Filters button or the bottom of the filter column is cut off | An old `style.css` is in use. Use the newest one (its last block, "Filter panel fitted to the window") and press Ctrl+Shift+R. Do not add `overflow: auto` to `.filters`: it would clip the dropdown lists |
+| After a download, the Total in Excel does not move when I filter | Open the file in Microsoft Excel and use the filter arrows on the header row. If Excel shows a repair message or the Total stays the same, send a screenshot |
+| `npm test` fails with "ask.js is connected to intent.js" | Run `node add-intent.js` in the project folder, then `npm test` again |
 | Page shows old buttons or missing filters | Run `npm run build`, then press Ctrl+F5, and check the newest `index.html`, `react-app.js` and `style.css` are in `public` |
 | "The server gave an unexpected answer" | An old `server.js` is running. Stop it and start `node server.js` again |
 | Download says the feature is missing | `server.js` or `excel.js` is old or missing |
