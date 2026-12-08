@@ -28,7 +28,7 @@ const pretty = (name) => String(name).replace(/_/g, ' ').replace(/\s+/g, ' ').tr
 const isNumber = (v) => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
 
 // Cell styles (the numbers refer to <cellXfs> in STYLES below)
-const S = { text: 2, header: 1, money: 3, totalLabel: 4, totalMoney: 5, fieldName: 6, fieldValue: 7, fieldMoney: 8, totalText: 9 };
+const S = { text: 2, header: 1, money: 3, totalLabel: 4, totalMoney: 5, fieldName: 6, fieldValue: 7, fieldMoney: 8, totalText: 9, totalCount: 10 };
 
 // ---------- The files inside the .xlsx ----------
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -50,7 +50,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="10">
+<cellXfs count="11">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
@@ -61,6 +61,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
 <xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
+<xf numFmtId="1" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -72,7 +73,8 @@ function sheetXml(rows, widths, { freezeHeader = false, filterRows = 0 } = {}) {
     const cells = row.map((cell, c) => {
       const ref = letters(c) + (r + 1);
       const style = cell.s || 0;
-      if (cell.v === '' || cell.v === null || cell.v === undefined) return `<c r="${ref}" s="${style}"/>`;
+      if (!cell.f && (cell.v === '' || cell.v === null || cell.v === undefined)) return `<c r="${ref}" s="${style}"/>`;
+      if (cell.f) return `<c r="${ref}" s="${style}"><f>${esc(cell.f)}</f><v>${Number(cell.v) || 0}</v></c>`; // a live formula (the Total row); v = the value shown until Excel recalculates
       if (typeof cell.v === 'number') return `<c r="${ref}" s="${style}"><v>${cell.v}</v></c>`;
       return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(cell.v)}</t></is></c>`;
     });
@@ -154,7 +156,7 @@ function workbook(sheetName, rows, widths, options) {
     { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
     { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>` },
     { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
     { name: 'xl/styles.xml', data: STYLES },
@@ -165,6 +167,24 @@ function workbook(sheetName, rows, widths, options) {
 // Column width in Excel units: wide enough for the longest text, but not silly wide.
 const widthFor = (texts, min = 10, max = 50) =>
   Math.min(max, Math.max(min, ...texts.map((t) => String(t).length + 2)));
+
+// The Total row is a LIVE formula: SUBTOTAL(109, ...) adds only the rows that are visible, so when the person uses the filter arrows
+// in Excel the totals follow the filtered rows. `first`/`last` = the first and last data row numbers (1-based); no data rows = plain 0.
+const totalCell = (colIndex, first, last, shown, style) => ({
+  f: last >= first ? `SUBTOTAL(109,${letters(colIndex)}${first}:${letters(colIndex)}${last})` : '', v: Number(shown) || 0, s: style,
+  w: Number(shown || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), // text only used to size the column
+});
+// Average reports (Custom tab, "Avg ..."): the Total is the average over the VISIBLE rows, each row weighted by its project count.
+//   visible rows are found with SUBTOTAL(103, OFFSET(...)), which is 0 for a row hidden by the filter.
+const avgTotalCell = (colIndex, countIndex, anchorIndex, first, last, shown) => {
+  if (last < first) return { v: 0, s: S.totalMoney, w: '0.00' };
+  const col = (i) => `${letters(i)}${first}:${letters(i)}${last}`;
+  const vis = `SUBTOTAL(103,OFFSET(${letters(anchorIndex)}${first},ROW(${col(anchorIndex)})-ROW(${letters(anchorIndex)}${first}),0))`;
+  return {
+    f: `IFERROR(SUMPRODUCT(${vis}*${col(colIndex)}*${col(countIndex)})/SUMPRODUCT(${vis}*${col(countIndex)}),0)`,
+    v: Number(shown) || 0, s: S.totalMoney, w: Number(shown || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  };
+};
 
 // The fields of both downloads (config.js fullColumns), in that order.
 function fullColumns() {
@@ -184,18 +204,19 @@ function tableWorkbook(data) {
     }));
   });
   // Total row (covers every project that matches the filters)
+  // (a live SUBTOTAL formula: it follows the Excel filter, see totalCell)
+  const lastRow = data.rows.length + 1; // row numbers: 1 = header, 2 .. lastRow = projects
   rows.push(cols.map((c, i) => {
     if (c.type === 'money') {
-      // The totals are written as TEXT (Excel format "@"), in Indian format, so the whole figure always shows.
       const sum = Number((data.totals || {})[c.column] ?? (c.column === config.totalColumn ? data.total : 0)) || 0;
-      return { v: sum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), s: S.totalText };
+      return totalCell(i, 2, lastRow, sum, S.totalMoney);
     }
     return { v: i === 0 ? 'Total' : '', s: S.totalLabel };
   }));
   const widths = cols.map((c, i) => {
     const sample = data.rows.slice(0, 500).map((r) => (c.type === 'money' ? '123456789.00' : nice(r[c.column])));
     // The Total row text (bold) is included, so the whole total always fits inside its cell.
-    const totalText = c.type === 'money' ? String(rows[rows.length - 1][i].v) + '  ' : '';
+    const totalText = c.type === 'money' ? String(rows[rows.length - 1][i].w) + '  ' : '';
     return widthFor([rows[0][i].v, ...sample, totalText], 12, c.type === 'money' ? 40 : 45);
   });
   return workbook('Projects', rows, widths, { freezeHeader: true, filterRows: data.rows.length });
@@ -236,19 +257,23 @@ function reportWorkbook(data) {
   // A Total row only when a money column was chosen (it covers every project that matches, like the page).
   if (cols.some((c) => c.type === 'money' || c.type === 'count')) {
     const firstText = cols.findIndex((c) => c.type !== 'money' && c.type !== 'count');
+    const lastRow = data.rows.length + 1;
+    const countAt = cols.findIndex((c) => c.type === 'count');
     rows.push(cols.map((c, i) => {
       if (c.type === 'money') {
         const sum = Number((data.totals || {})[c.column]) || 0;
-        return { v: sum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), s: S.totalText };
+        // "Avg ..." columns of an average report: weighted average of the visible rows instead of a sum
+        if (/^avg\b/i.test(String(c.label || '')) && countAt >= 0 && data.grouped) return avgTotalCell(i, countAt, 0, 2, lastRow, sum);
+        return totalCell(i, 2, lastRow, sum, S.totalMoney);
       }
-      if (c.type === 'count') return { v: String(Number((data.totals || {})[c.column]) || 0), s: S.totalText };
+      if (c.type === 'count') return totalCell(i, 2, lastRow, Number((data.totals || {})[c.column]) || 0, S.totalCount);
       return { v: i === firstText ? 'Total' : '', s: S.totalLabel };
     }));
   }
   const widths = cols.map((c, i) => {
     const sample = data.rows.slice(0, 500).map((r) => (c.type === 'money' ? '123456789.00' : nice(r[c.column])));
     const last = rows[rows.length - 1][i];
-    const totalText = c.type === 'money' && last && typeof last.v === 'string' ? last.v + '  ' : '';
+    const totalText = c.type === 'money' && last && last.w ? last.w + '  ' : '';
     return widthFor([rows[0][i].v, ...sample, totalText], 12, c.type === 'money' ? 40 : 45);
   });
   return workbook('Report', rows, widths, { freezeHeader: true, filterRows: data.rows.length });
