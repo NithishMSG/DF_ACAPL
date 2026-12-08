@@ -1871,31 +1871,73 @@ main.view-charts .panel-status { container-type: inline-size; }
 /* ---------- v37: the one-line answer above a report ("There are 14 projects.", "Tata Steel has the highest total ...") ---------- */
 .chat-answer { margin: 0 0 8px; padding: 8px 12px; background: #eff6ff; border-left: 3px solid #1e3a8a; border-radius: 6px; font-weight: 600; font-size: 14px; color: #0f172a; }
 
-/* ---------- v50: Filter panel fitted to the window ----------
-   The panel is a card with a small gap on every side. Spacing and box heights shrink with the window height, so all
-   filters and the Reset button always fit inside the card. NO overflow rule here: it would clip the dropdown lists. */
-@media (min-width: 801px) {
-  .filters {
-    margin: 8px 0 8px 12px;
-    height: calc(100dvh - var(--top-h, 135px) - 16px);
-    top: calc(var(--top-h, 135px) + 8px);
-    gap: clamp(5px, 1.3dvh, 12px);
-    padding: clamp(8px, 1.4dvh, 12px);
-    border-radius: 12px;
-    min-height: 0;
-  }
-  .filter { gap: 2px; flex: none; }
-  .filters .filter-label { font-size: 11.5px; line-height: 1.2; }
-  #reset { margin-top: auto; flex: none; }
+/* =====================================================================================================================
+   v49: ONE slim header. Left: icon + app name ("Adarsha Insight") + company line. Middle: the tabs. Right: date and time.
+   (The beige banner is gone; the tabs moved into the dark bar. Written with .sticky-top in front so it wins over the
+   older header rules above. The pinned height is still measured by main.jsx, so every page fits the window by itself.)
+   ===================================================================================================================== */
+.sticky-top { --brand-orange: #ee7d12; --brand-orange-soft: #f7a038; background: #0d1530; }
+.sticky-top .top {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 28px; row-gap: 6px;
+  padding: 8px 22px;
+  background: linear-gradient(100deg, #0a1122 0%, #111c36 55%, #1b2a4a 100%);
+  border-bottom: 3px solid var(--brand-orange); border-image: none;
+  box-shadow: 0 4px 16px rgba(10, 17, 34, 0.30);
 }
-@media (min-width: 801px) and (max-height: 900px) {
-  .filters .ms-button, .filters .filter-select, .filters .amount-row input, .filters .range input { height: 28px; padding-top: 2px; padding-bottom: 2px; font-size: 12.5px; }
-  .filters .amount-row { gap: 4px; }
-  .filters .range { gap: 2px; }
-  .filters .range span { display: none; }   /* the two boxes already say "from" and "to" */
-  #reset { height: 32px; padding-top: 0; padding-bottom: 0; }
+
+/* brand: icon tile, app name, company line */
+.sticky-top .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sticky-top .logo {
+  height: 42px; width: 42px; max-width: none; padding: 0; background: transparent; border-radius: 11px; flex: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.20), 0 2px 8px rgba(0, 0, 0, 0.40);
 }
-@media (min-width: 801px) and (max-height: 760px) {
-  .filters .ms-button, .filters .filter-select, .filters .amount-row input, .filters .range input { height: 26px; }
-  .filters-title { padding-bottom: 2px; }
+.sticky-top .brand-text { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
+.sticky-top .brand-text .page-title {
+  display: block; justify-content: flex-start; margin: 0; padding: 0; border: 0; border-image: none; background: none; box-shadow: none; text-shadow: none; text-align: left;
+  font-family: var(--sans) !important; font-size: 21px; font-weight: 700; line-height: 1.1; letter-spacing: 0.01em; color: #ffffff;
+  text-transform: none; white-space: nowrap;
+}
+.sticky-top .brand-text .company {
+  margin: 0; padding: 0; text-align: left; white-space: nowrap;
+  font-family: var(--sans) !important; font-size: 10.5px; font-weight: 600; line-height: 1.1; letter-spacing: 0.12em;
+  text-transform: uppercase; color: #9fb0cf; text-shadow: none;
+}
+
+/* tabs inside the bar: quiet text + small icon, the active tab gets the orange underline of the logo */
+.sticky-top .top .tabs { padding: 0; margin: 0; background: transparent; border: 0; box-shadow: none; justify-self: start; }
+.sticky-top .tabs .tab-buttons { gap: 4px; }
+.sticky-top .tabs .tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 0; border-radius: 9px;
+  background: transparent; color: #c3cfe6; font-size: 14px; font-weight: 600; box-shadow: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sticky-top .tabs .tab:hover { background: rgba(255, 255, 255, 0.09); color: #ffffff; box-shadow: none; }
+.sticky-top .tabs .tab.active { background: rgba(255, 255, 255, 0.13); color: #ffffff; box-shadow: inset 0 -3px 0 var(--brand-orange-soft); }
+.sticky-top .tab-icon { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
+.sticky-top .tabs .tab.active .tab-icon { stroke: var(--brand-orange-soft); opacity: 1; }
+.sticky-top .tabs .tab:focus-visible { outline: 2px solid var(--brand-orange-soft); outline-offset: 2px; }
+
+/* date and time: smaller and quieter, a thin light divider instead of the gold one */
+.sticky-top .top-right { padding: 1px 0 1px 18px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
+.sticky-top #clock-date { font-size: 11.5px; color: #9fb0cf; }
+.sticky-top #clock-time { font-size: 15px; }
+.sticky-top #clock-date::before, .sticky-top #clock-time::before { background-color: var(--brand-orange-soft); }
+
+/* medium windows: the tabs drop under the brand and take the whole width */
+@media (max-width: 1060px) {
+  .sticky-top .top { grid-template-columns: 1fr auto; row-gap: 4px; }
+  .sticky-top .top .tabs { grid-column: 1 / -1; grid-row: 2; }
+  .sticky-top .top-right { grid-column: 2; grid-row: 1; }
+}
+/* small windows */
+@media (max-width: 800px) {
+  .sticky-top .top { justify-items: stretch; text-align: left; padding: 8px 12px; }
+  .sticky-top .top-right { border-left: 0; padding-left: 0; text-align: right; }
+  .sticky-top .brand-text .company { display: none; }
+  .sticky-top .tabs .tab { padding: 8px 10px; }
+  .sticky-top .tabs .tab-buttons { overflow-x: auto; }
+}
+@media (max-width: 520px) {
+  .sticky-top .tab-icon { display: none; }
+  .sticky-top #clock-date { display: none; }
 }

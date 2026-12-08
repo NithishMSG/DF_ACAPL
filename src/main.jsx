@@ -20,6 +20,16 @@ function Clock() {
 }
 
 const TABS = [['projects', 'Projects'], ['charts', 'Charts'], ['entry', 'Entry'], ['custom', 'Custom']];
+// A small line icon in front of each tab name (the tab's accessible name stays the plain word).
+const TAB_ICONS = {
+  projects: ['M4 5h16v14H4z', 'M4 10h16', 'M10 5v14'],
+  charts: ['M5 20V10', 'M12 20V4', 'M19 20v-7'],
+  entry: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
+  custom: ['M5 5h14v10H10l-5 4z'],
+};
+const TabIcon = ({ name }) => (
+  <svg className="tab-icon" viewBox="0 0 24 24" aria-hidden="true">{TAB_ICONS[name].map((d) => <path key={d} d={d} />)}</svg>
+);
 
 function App() {
   const [settings, setSettings] = useState(null);
@@ -50,18 +60,22 @@ function App() {
     <>
       <div className="sticky-top" ref={top}>
         <header className="top">
-          <div className="top-left"><img src="logo.png" alt="Adarsha logo" className="logo" /></div>
-          <h1 className="company">Adarsha Control and Automation Limited</h1>
+          <div className="brand">
+            <img src="app-logo.svg" alt="Adarsha logo" className="logo" />
+            <div className="brand-text">
+              <h2 className="page-title">Adarsha Insight</h2>
+              <h1 className="company">Adarsha Control and Automation Limited</h1>
+            </div>
+          </div>
+          <nav className="tabs">
+            <div className="tab-buttons" role="tablist">
+              {TABS.map(([key, label]) => (
+                <button key={key} id={'tab-' + key} className={'tab' + (tab === key ? ' active' : '')} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}><TabIcon name={key} />{label}</button>
+              ))}
+            </div>
+          </nav>
           <Clock />
         </header>
-        <h2 className="page-title">Adarsha Insight</h2>
-        <nav className="tabs">
-          <div className="tab-buttons" role="tablist">
-            {TABS.map(([key, label]) => (
-              <button key={key} id={'tab-' + key} className={'tab' + (tab === key ? ' active' : '')} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>
-            ))}
-          </div>
-        </nav>
       </div>
       {!settings && <p className={'boot' + (problem ? ' error' : '')} role="status">{problem || 'Loading...'}</p>}
       {settings && (
