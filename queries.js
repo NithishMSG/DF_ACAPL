@@ -104,6 +104,18 @@ function combinedSource() {
   return '(' + selects.join(' UNION ALL ') + ') AS combined';
 }
 
+// The same combined source as above, but as a plain SELECT (no "AS combined") and with only the columns that are asked for.
+// Used by the fast page queries below (a WITH ... AS (...) block).
+function combinedSelect(names) {
+  const cols = [...new Set(names)].filter((n) => n !== columns.year).map(columnSql).join(', ');
+  if (fastYears) {
+    const suffix = `SUBSTRING_INDEX(TRIM(${q(columns.acaRef)}), '/', -1)`;
+    const wanted = yearTables.map((t) => "'" + String(t.year).slice(2) + "'").join(', ');
+    return `SELECT CONCAT('20', ${suffix}) AS ${q(columns.year)}, ${cols} FROM ${q(config.allView)} WHERE ${suffix} IN (${wanted})`;
+  }
+  return yearTables.map((t) => `SELECT '${String(t.year).replace(/'/g, "''")}' AS ${q(columns.year)}, ${cols} FROM ${q(t.table)}`).join(' UNION ALL ');
+}
+
 // Builds the conditions for the dropdowns that have something ticked.
 // Each filter is a LIST of chosen values, e.g. year: ['2025-26', '2026-27'],
 // which becomes: TRIM(`year`) IN (?, ?). An empty list means "no filter".
@@ -198,6 +210,19 @@ function groupStatuses(rows) {
   return [...groups.values()].sort((a, b) => b.n - a.n);
 }
 
+// The two Charts tab questions. Shared by getProjects (old way, everything at once) and getCharts (new way, only when the Charts tab is open).
+function segmentSqlFor(source, where) {
+  const sgCol = q(config.segmentColumn || 'Segment');
+  return `SELECT COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') AS segment, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
+    `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') ORDER BY n DESC`;
+}
+function monthlySqlFor(source, where) {
+  const mgCol = q(columns.incharge);
+  const dtCol = q(config.monthlyDateColumn || columns.expiry);
+  return `SELECT COALESCE(NULLIF(TRIM(${mgCol}), ''), 'Not set') AS manager, DATE_FORMAT(${dtCol}, '%Y-%m') AS ym, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
+    `FROM ${source} ${where ? where + ' AND' : 'WHERE'} ${dtCol} IS NOT NULL GROUP BY manager, ym`;
+}
+
 // The rows for the main table, filtered by everything chosen, plus how many
 // projects match in total and the sum of the total column (for the Total row).
 async function getProjects(pool, filters, rowLimit = maxRows) {
@@ -219,10 +244,7 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
     `SELECT COALESCE(NULLIF(TRIM(${stCol}), ''), 'Not set') AS status, COUNT(*) AS n ` +
     `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${stCol}), ''), 'Not set') ORDER BY n DESC`;
   // Number of projects per Segment (empty / NULL segment counts as "Not set"). Any number of segments.
-  const sgCol = q(config.segmentColumn || 'Segment');
-  const segmentSql =
-    `SELECT COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') AS segment, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
-    `FROM ${source} ${where} GROUP BY COALESCE(NULLIF(TRIM(${sgCol}), ''), 'Not set') ORDER BY n DESC`;
+  const segmentSql = segmentSqlFor(source, where);
   // Charts tab line chart: projects and Order Amt. per Project Manager per month (month of config.js monthlyDateColumn).
   // Only the page needs it (rowLimit is the normal limit); the Excel download asks for far more rows and skips it.
   const monthly = config.monthlyDateColumn && rowLimit <= maxRows;
@@ -235,11 +257,7 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
   const customerSql =
     `SELECT COALESCE(NULLIF(TRIM(${q(columns.customer)}), ''), 'Not set') AS label, COUNT(*) AS n, SUM(COALESCE(${vCol}, 0)) AS value ` +
     `FROM ${source} ${where} GROUP BY label ORDER BY value DESC LIMIT 12`;
-  const mgCol = q(columns.incharge);
-  const dtCol = q(config.monthlyDateColumn || columns.expiry);
-  const monthlySql =
-    `SELECT COALESCE(NULLIF(TRIM(${mgCol}), ''), 'Not set') AS manager, DATE_FORMAT(${dtCol}, '%Y-%m') AS ym, COUNT(*) AS n, SUM(COALESCE(${q(config.totalColumn)}, 0)) AS value ` +
-    `FROM ${source} ${where ? where + ' AND' : 'WHERE'} ${dtCol} IS NOT NULL GROUP BY manager, ym`;
+  const monthlySql = monthlySqlFor(source, where);
   const [[rows], [sums], [statuses], [segments], [months], [managers], [customers]] = await Promise.all([
     pool.query(rowsSql, params),
     pool.query(sumSql, params),
@@ -260,6 +278,82 @@ async function getProjects(pool, filters, rowLimit = maxRows) {
     segmentCounts: segments.map((s) => ({ segment: String(s.segment), n: Number(s.n), value: Number(s.value) || 0 })),
     managerTotals: monthly ? managers.map((m) => ({ label: String(m.label), n: Number(m.n), value: Number(m.value) || 0, billed: Number(m.billed) || 0, unbilled: Number(m.unbilled) || 0 })) : undefined,
     customerTotals: monthly ? customers.map((c) => ({ label: String(c.label), n: Number(c.n), value: Number(c.value) || 0 })) : undefined,
+    monthlyCounts: monthly ? months.filter((m) => m.ym).map((m) => ({ manager: String(m.manager), ym: String(m.ym), n: Number(m.n), value: Number(m.value) || 0 })) : undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// FAST PAGE QUERIES (v39). The Projects tab used to send 12 questions to MySQL for every filter change, and each one rebuilt the
+// whole view (that is the slow part: about 35 ms each). Now:
+//   getOptionsFast  = the 5 dropdown lists in ONE question (a WITH block: the view is rebuilt once, the 5 lists read from it;
+//                     the LIMIT line inside it stops MySQL from merging the block into each list, which would rebuild the view 5 times)
+//   getTable        = the rows of the table (only the columns the page reads); count and totals come from those rows
+//   getCharts       = the Segment and monthly chart data, asked only while the Charts tab is open
+// The older getOptions / getProjects above are still there (Custom tab, Excel downloads, tests) and give the same answers.
+// ---------------------------------------------------------------------------
+async function getOptionsFast(pool, filters) {
+  const keys = FILTER_KEYS.filter((k) => k !== 'procStatus');
+  const slim = [...Object.values(columns), ...listColumns.filter((c) => c.type === 'money').map((c) => c.column), config.totalColumn];
+  const params = [];
+  const selects = keys.map((key) => {
+    const col = q(columns[key]);
+    const earlier = FILTER_KEYS.slice(0, FILTER_KEYS.indexOf(key)); // dropdowns above this one
+    const { parts, params: p } = buildWhere(filters, earlier, true);
+    parts.push(`${col} IS NOT NULL`, `TRIM(${col}) <> ''`);
+    params.push(...p);
+    return `SELECT DISTINCT '${key}' AS k, TRIM(${col}) AS v FROM combined WHERE ${parts.join(' AND ')}`;
+  });
+  const sql =
+    `WITH combined AS (SELECT * FROM (${combinedSelect(slim)}) AS one LIMIT 18446744073709551615) SELECT k, v FROM (${selects.join(' UNION ALL ')}) AS lists ` +
+    `ORDER BY k, CASE WHEN k = 'year' THEN NULL ELSE v END ASC, CASE WHEN k = 'year' THEN v END DESC`; // newest year first
+  const [found] = await pool.query(sql, params);
+  const result = {};
+  FILTER_KEYS.forEach((key) => { result[key] = key === 'procStatus' ? (config.statusBars || []).slice() : []; });
+  found.forEach((r) => { result[r.k].push(String(r.v)); });
+  return result;
+}
+
+// Adds up one column of already loaded rows in whole paise, so the sum is exact (like SQL SUM on DECIMAL).
+function sumRows(rows, name) {
+  let paise = 0;
+  rows.forEach((r) => { const v = r[name]; if (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) paise += Math.round(Number(v) * 100); });
+  return paise / 100;
+}
+
+async function getTable(pool, filters, rowLimit = maxRows) {
+  const { parts, params } = buildWhere(filters);
+  const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
+  const wanted = new Set([columns.year, columns.acaRef, columns.expiry, columns.customer, config.statusColumn, ...listColumns.map((c) => c.column)]);
+  const source = combinedSource();
+  const limit = Number(rowLimit) || maxRows;
+  const [rows] = await pool.query(
+    `SELECT ${[...wanted].map(q).join(', ')} FROM ${source} ${where} ORDER BY ${q(columns.year)} DESC, ${q(columns.acaRef)} ASC LIMIT ${limit}`, params);
+  const moneyColumns = [...new Set(listColumns.filter((c) => c.type === 'money').map((c) => c.column))];
+  const totals = {};
+  let count;
+  if (rows.length < limit) { // every matching project was loaded, so no second question is needed
+    count = rows.length;
+    moneyColumns.forEach((c) => { totals[c] = sumRows(rows, c); });
+  } else { // the list is full: there may be more projects than rows, so count and add them up in MySQL
+    const [[sums]] = await pool.query(
+      `SELECT COUNT(*) AS n${moneyColumns.map((c, i) => `, SUM(${q(c)}) AS ${q('t' + i)}`).join('')} FROM ${source} ${where}`, params);
+    count = Number(sums.n) || 0;
+    moneyColumns.forEach((c, i) => { totals[c] = Number(sums['t' + i]) || 0; });
+  }
+  return { rows, count, total: totals[config.totalColumn] || 0, totals };
+}
+
+async function getCharts(pool, filters) {
+  const { parts, params } = buildWhere(filters);
+  const where = parts.length ? 'WHERE ' + parts.join(' AND ') : '';
+  const source = combinedSource();
+  const monthly = Boolean(config.monthlyDateColumn);
+  const [[segments], [months]] = await Promise.all([
+    pool.query(segmentSqlFor(source, where), params),
+    monthly ? pool.query(monthlySqlFor(source, where), params) : Promise.resolve([[]]),
+  ]);
+  return {
+    segmentCounts: segments.map((s) => ({ segment: String(s.segment), n: Number(s.n), value: Number(s.value) || 0 })),
     monthlyCounts: monthly ? months.filter((m) => m.ym).map((m) => ({ manager: String(m.manager), ym: String(m.ym), n: Number(m.n), value: Number(m.value) || 0 })) : undefined,
   };
 }
@@ -488,6 +582,12 @@ async function loadEntry(pool, year, acaRef) {
 async function checkRef(pool, entry, ref, except) {
   const text = String(ref === null || ref === undefined ? '' : ref).trim();
   if (!text) throw userError('ACA Ref No is required. Please fill it in.');
+  // The year at the end of the ACA Ref No (ACAPL/78/14-15 -> 14-15) decides which year the page shows the project under,
+  // so it must be the year of the table it is saved in. (Refs that do not end in yy-yy are left to the other checks.)
+  const refYear = /\/(\d{2}-\d{2})$/.exec(text);
+  if (refYear && refYear[1] !== String(entry.year).slice(2)) {
+    throw userError(`ACA Ref No "${text}" ends in ${refYear[1]}, but the chosen year is ${entry.year}. Choose the year ${'20' + refYear[1]} or correct the ACA Ref No.`);
+  }
   let sql = `SELECT COUNT(*) AS n FROM ${q(entry.table)} WHERE TRIM(COALESCE(${q(columns.acaRef)}, '')) = ?`;
   const params = [text];
   if (except) { sql += ` AND NOT (${except.where})`; params.push(...except.params); }
@@ -495,16 +595,33 @@ async function checkRef(pool, entry, ref, except) {
   if (Number(n) > 0) throw userError(`ACA Ref No "${text}" already exists in ${entry.year}. Use a different one, or load that project and update it.`);
 }
 
+// The table has no unique key, so "check that the ACA Ref No is free" and "insert" are two steps. Two people saving the SAME
+// ref at the same moment could both pass the check. This queue makes saves with the same table + ref run one after the other,
+// so the second one finds the first and is refused. (It protects this one server process, which is how the app runs.)
+const refQueues = new Map();
+async function withRefLock(table, ref, run) {
+  const key = table + '|' + String(ref === null || ref === undefined ? '' : ref).trim().toLowerCase();
+  const before = refQueues.get(key) || Promise.resolve();
+  let release;
+  const mine = new Promise((resolve) => { release = resolve; });
+  const tail = before.then(() => mine);
+  refQueues.set(key, tail);
+  await before;
+  try { return await run(); } finally { release(); if (refQueues.get(key) === tail) refQueues.delete(key); }
+}
+
 async function addProject(pool, year, values) {
   const { entry, cols } = await tableInfo(pool, year);
   const clean = cleanValues(cols, values, true);
   const names = Object.keys(clean);
   if (names.length === 0) throw userError('Fill in at least one field first.');
-  await checkRef(pool, entry, clean[columns.acaRef]);
-  const sql =
-    `INSERT INTO ${q(entry.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
-  await pool.query(sql, names.map((n) => clean[n]));
-  return { ok: true };
+  return withRefLock(entry.table, clean[columns.acaRef], async () => {
+    await checkRef(pool, entry, clean[columns.acaRef]);
+    const sql =
+      `INSERT INTO ${q(entry.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
+    await pool.query(sql, names.map((n) => clean[n]));
+    return { ok: true };
+  });
 }
 
 async function updateProject(pool, year, key, values) {
@@ -515,12 +632,18 @@ async function updateProject(pool, year, key, values) {
   const { where, params } = keyWhere(keyCols, key);
   await checkOne(pool, entry, where, params);
   // Only when the ACA Ref No itself is being changed: it may not be emptied or copied from another project.
+  const save = async () => {
+    const sql = `UPDATE ${q(entry.table)} SET ${names.map((n) => q(n) + ' = ?').join(', ')} WHERE ${where} LIMIT 1`;
+    await pool.query(sql, [...names.map((n) => clean[n]), ...params]);
+    return { ok: true };
+  };
   if (Object.prototype.hasOwnProperty.call(clean, columns.acaRef)) {
-    await checkRef(pool, entry, clean[columns.acaRef], { where, params });
+    return withRefLock(entry.table, clean[columns.acaRef], async () => {
+      await checkRef(pool, entry, clean[columns.acaRef], { where, params });
+      return save();
+    });
   }
-  const sql = `UPDATE ${q(entry.table)} SET ${names.map((n) => q(n) + ' = ?').join(', ')} WHERE ${where} LIMIT 1`;
-  await pool.query(sql, [...names.map((n) => clean[n]), ...params]);
-  return { ok: true };
+  return save();
 }
 
 async function deleteProject(pool, year, key) {
@@ -570,6 +693,13 @@ module.exports = {
   getProjects: (pool, filters, rowLimit) => (rowLimit && rowLimit > maxRows
     ? getProjects(pool, filters, rowLimit)
     : remember('getProjects', filters, () => getProjects(pool, filters, rowLimit))),
+  // v39: the Projects tab asks for ONE answer (dropdown lists + table); the Charts tab data is asked for separately.
+  getPage: (pool, filters) => remember('getPage', filters, async () => {
+    const [options, table] = await Promise.all([getOptionsFast(pool, filters), getTable(pool, filters)]);
+    return { options, ...table };
+  }),
+  getCharts: (pool, filters) => remember('getCharts', filters, () => getCharts(pool, filters)),
+  getOptionsFast, getTable,
   getDetails: (pool, year, acaRef) => remember('getDetails', [year, acaRef], () => getDetails(pool, year, acaRef)),
   getReport,
   getEntryColumns, loadEntry,

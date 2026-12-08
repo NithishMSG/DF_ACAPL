@@ -15,7 +15,7 @@ The data now comes from ONE table that holds all the years. The app does not rea
   - **Download** button at the bottom right under the table (see Excel downloads).
 - **Billed and Un-Billed fill each other.** When one of the two is empty and the Order Amt. and the other one are there: Un-Billed = Order - Billed, and Billed = Order - Un-Billed (never below 0). An amount that is stored is never changed, and when both are empty they stay empty. This is used everywhere (table, totals, summary, amount filter, details, Excel, Custom tab). Your data in MySQL is not changed. To switch it off add `fillAmounts: false` to `config.js`.
 - **Charts tab** (right after the Projects tab): three cards. The filters on the left and the summary bar above narrow every chart. The charts are drawn with [Chart.js](https://www.chartjs.org). The line chart and PO Expiry are stacked in the left column and are exactly the same width; Projects by Segment fills the whole right column (as tall as the other two together). Under 1100 px wide the three cards are stacked.
-  - **Monthly Manager Performance:** a line chart of the **number of projects** and the **project value (Order Amt.)** for each month of one year. The card header has a **Year** list, a **Manager** list (All managers or one Project Manager) and a **Line / Combo** switch (Combo = value as bars + projects line). Three small cards show Total Projects, Total Project Value, and Avg Value / Project with the peak month. Each project is counted in the month of its **Due Date**, the month the PO expires (`monthlyDateColumn` in `config.js`; write `'Order Date'` there to count by the month of ordering instead). These two lists only change this chart.
+  - **Monthly Manager Performance:** a line chart of the **number of projects** and the **project value (Order Amt.)** for each month of one **financial year** (April to March, written like the Year filter: `2025-26`). The card header has a **Year** list of financial years, a **Manager** list (All managers or one Project Manager) and a **Line / Combo** switch (Combo = value as bars + projects line). Three small cards show Total Projects, Total Project Value, and Avg Value / Project with the peak month. Each project is counted in the month of its **Due Date** (the average per month of the running financial year uses the months since April), the month the PO expires (`monthlyDateColumn` in `config.js`; write `'Order Date'` there to count by the month of ordering instead). These two lists only change this chart.
   - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted). Past months are red, this month has a blue dot.
   - **Projects by Segment:** one bar for every Segment, with a **Count / Value** switch. The box scrolls when there are many segments. A project you selected on the Projects tab has its segment outlined.
   - The Billing progress doughnut, Project Managers and Top Customers charts are no longer on the Charts tab. Use the Project Manager, Customer Name and Segment filters on the left instead.
@@ -109,6 +109,16 @@ The page is written in **React** (the `src` folder). `public/react-app.js` is th
 
 On start, the server checks the database and every year view. If a view or a column name in `config.js` is wrong, it says which one and stops.
 
+## Tests
+
+Unit tests are in the `test` folder. They use Node's built-in test runner (nothing extra to install) and a FAKE database, so MySQL does not need to be running and no data is touched. In the project folder run:
+
+```
+npm test
+```
+
+You should see `# fail 0` at the end (112 tests, about 2 seconds). What is tested: `skills.test.js` (sort, top N, group, answers), `ask.test.js` (columns, names, status, amounts, dates, spelling, follow-ups, column positions), `queries.test.js` (the SQL and its parameters, injection safety, sort / limit / group, cache), `excel.test.js` (the .xlsx files), `util.test.js` (the page helpers in `src/util.js`), `config.test.js` (the settings agree with each other), `server.test.js` (the web routes). Run `npm test` after every change to `config.js`, `ask.js`, `skills.js`, `queries.js`, `server.js` or `excel.js`. The tests do not cover how the page looks in the browser, the real MySQL server, or the real local AI.
+
 ## Project files
 
 ```
@@ -125,6 +135,7 @@ ask.js              turns a typed Custom-tab request into columns + filters (als
 skills.js           the Custom-tab skills: sort, top N, group and total, answers (how many, total, average, highest)
 fix_project_manager_names.sql   one-time MySQL script that merges different spellings of a Project Manager (run it yourself; the app does not use it)
 excel.js            builds the .xlsx download files
+test/               the unit tests (run with npm test)
 Project_Handoff_vNN.md   notes for the next chat with the assistant
 src/                the React source code of the page
   main.jsx          header, clock, tabs

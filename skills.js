@@ -202,6 +202,21 @@ function extract(question, env) {
     }
     if (out.sort && out.sort.column && out.sort.column !== '__count' && !out.countOnly && out.metrics && !out.metrics.includes(out.sort.column)) out.metrics.push(out.sort.column);
     if (out.sort && out.sort.column === '__count' && !(out.metrics && out.metrics.length)) out.countOnly = true;
+    // What to total is now known (out.metrics), so the words that only said it are used up. Left in the text they were read
+    // by the normal reader as a customer name ("total" matched "Total Plant Engineering ...") or as a broken amount condition.
+    t = t.replace(/\b(?:the\s+)?(?:total|sum|overall|grand\s+total)\b(?:\s+of\b)?/g, ' ');
+    const CONDITION_NEXT = /^\s*(?:is\s+|are\s+)?(?:above|over|below|under|between|at\s+least|at\s+most|more|less|greater|exceeding|up\s+to|within|from|zero|nil|[<>]|\d)/;
+    for (let guard = 0; guard < 10; guard++) { // "value", "billed" ... when they are not the start of a condition such as "billed above 2 lakhs"
+      const re = /\S+/g;
+      let x;
+      let hit = null;
+      while ((x = re.exec(t))) {
+        const h = peek(t.slice(x.index));
+        if (h && isMoney(h.col) && !CONDITION_NEXT.test(t.slice(x.index + h.end))) { hit = { start: x.index, end: x.index + h.end }; break; }
+      }
+      if (!hit) break;
+      cutAt(hit.start, hit.end);
+    }
   } else if (!out.answer) {
     let m;
     if ((m = new RegExp('\\bhow\\s+many\\b(?:\\s+' + COUNT_NOUN + ')?|\\b(?:total\\s+)?(?:number|count|no\\.?)\\s+of\\s+(?:the\\s+)?' + COUNT_NOUN + '\\b').exec(t))) {

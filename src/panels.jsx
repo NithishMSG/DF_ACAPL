@@ -283,6 +283,11 @@ function monthlyItems(data, settings) {
   return [...found.values()];
 }
 
+// FINANCIAL YEAR (April to March), written like the Year filter: 2025-26 = April 2025 to March 2026.
+const fyOf = (y, m) => (m >= 4 ? y : y - 1); // m = 1..12
+const fyLabel = (fy) => `${fy}-${String((fy + 1) % 100).padStart(2, '0')}`;
+const FY_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2]; // positions in MONTHS: April first, March last
+
 function MonthlyChart({ n, value, mode, year }) {
   const canvas = useRef(null);
   const chart = useRef(null);
@@ -311,7 +316,7 @@ function MonthlyChart({ n, value, mode, year }) {
     chart.current = new window.Chart(canvas.current, {
       type: combo ? 'bar' : 'line',
       data: {
-        labels: MONTHS.map((m) => m.slice(0, 3)),
+        labels: FY_MONTHS.map((i) => MONTHS[i].slice(0, 3)),
         datasets: [
           combo
             ? { type: 'bar', label: 'Project Value', yAxisID: 'y', data: [], backgroundColor: bars, borderRadius: 6, maxBarThickness: 30, order: 2 }
@@ -328,7 +333,7 @@ function MonthlyChart({ n, value, mode, year }) {
           tooltip: {
             ...kit.TOOLTIP,
             callbacks: {
-              title: (items) => `${MONTHS[items[0].dataIndex]} ${items[0].chart.$year}`,
+              title: (items) => `${MONTHS[FY_MONTHS[items[0].dataIndex]]} ${items[0].dataIndex < 9 ? items[0].chart.$year : items[0].chart.$year + 1}`, // April-December are in the first calendar year, January-March in the next
               label: (it) => (it.dataset.yAxisID === 'y1' ? ` Projects: ${it.parsed.y}` : ` Project Value: \u20b9 ${inr(it.parsed.y)}`),
             },
           },
@@ -351,7 +356,7 @@ function MonthlyChart({ n, value, mode, year }) {
     c.update();
   }, [n, value, year, mode]);
 
-  return <canvas ref={canvas} role="img" aria-label="Projects and project value per month" />;
+  return <canvas ref={canvas} role="img" aria-label="Projects and project value per month of the financial year" />;
 }
 
 function MonthlyPerformance({ settings, data }) {
@@ -360,33 +365,35 @@ function MonthlyPerformance({ settings, data }) {
   const [mode, setMode] = useState('line');
   const items = useMemo(() => monthlyItems(data, settings), [data, settings]);
   const now = new Date();
-  const years = useMemo(() => [...new Set(items.map((i) => i.y))].sort((a, b) => b - a), [items]);
+  const thisFy = fyOf(now.getFullYear(), now.getMonth() + 1);
+  const years = useMemo(() => [...new Set(items.map((i) => fyOf(i.y, i.m)))].sort((a, b) => b - a), [items]); // financial years, newest first
   const managers = useMemo(() => {
     const seen = new Map();
     items.forEach((i) => { if (!seen.has(i.manager.toLowerCase())) seen.set(i.manager.toLowerCase(), i.manager); });
     return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
   }, [items]);
-  const year = years.includes(wantedYear) ? wantedYear : years.includes(now.getFullYear()) ? now.getFullYear() : years[0] ?? now.getFullYear();
+  const year = years.includes(wantedYear) ? wantedYear : years.includes(thisFy) ? thisFy : years[0] ?? thisFy; // the first year of the financial year (2025 = 2025-26)
   const manager = managers.some(([key]) => key === wantedManager) ? wantedManager : '';
   const managerName = manager ? titleCase(managers.find(([key]) => key === manager)[1]) : 'All managers';
 
   const n = Array(12).fill(0);
   const value = Array(12).fill(0);
   items.forEach((i) => {
-    if (i.y !== year || (manager && i.manager.toLowerCase() !== manager)) return;
-    n[i.m - 1] += i.n;
-    value[i.m - 1] += i.value;
+    if (fyOf(i.y, i.m) !== year || (manager && i.manager.toLowerCase() !== manager)) return;
+    const at = (i.m - 4 + 12) % 12; // April = 0 ... March = 11
+    n[at] += i.n;
+    value[at] += i.value;
   });
   const totalN = n.reduce((s, x) => s + x, 0);
   const totalValue = value.reduce((s, x) => s + x, 0);
-  const monthsCounted = year === now.getFullYear() ? now.getMonth() + 1 : 12; // a running year is averaged over the months so far
+  const monthsCounted = year === thisFy ? ((now.getMonth() + 1 - 4 + 12) % 12) + 1 : 12; // a running financial year is averaged over the months since April
   const dateLabel = settings.monthlyDateColumn || 'Order Date';
 
   const controls = (
     <>
       <label className="mm-pick"><span>Year</span>
         <select id="mm-year" value={year} onChange={(e) => setWantedYear(Number(e.target.value))}>
-          {years.length ? years.map((y) => <option key={y} value={y}>{y}</option>) : <option value={year}>{year}</option>}
+          {years.length ? years.map((y) => <option key={y} value={y}>{fyLabel(y)}</option>) : <option value={year}>{fyLabel(year)}</option>}
         </select>
       </label>
       <label className="mm-pick"><span>Manager</span>
@@ -399,14 +406,14 @@ function MonthlyPerformance({ settings, data }) {
     </>
   );
   return (
-    <Card cls="cx-monthly" icon="trend" tone={NAVY} title="Monthly Manager Performance" sub={`${year} \u00b7 ${managerName} \u00b7 by ${dateLabel}`} right={controls}>
+    <Card cls="cx-monthly" icon="trend" tone={NAVY} title="Monthly Manager Performance" sub={`FY ${fyLabel(year)} \u00b7 ${managerName} \u00b7 by ${dateLabel}`} right={controls}>
       <div className="mm-kpis">
         <div className="mm-kpi"><span>Total Projects</span><strong>{totalN}</strong><small>{(totalN / monthsCounted).toFixed(1)} avg / month</small></div>
         <div className="mm-kpi" title={'\u20b9 ' + inr(totalValue)}><span>Total Project Value</span><strong>{rupee(totalValue)}</strong><small>{rupee(totalValue / monthsCounted)} avg / month</small></div>
       </div>
       <div className="mm-chart">
         <MonthlyChart n={n} value={value} mode={mode} year={year} />
-        {totalN === 0 && <p className="mm-empty">No projects found for {year}{manager ? ' (' + managerName + ')' : ''}, counted by {dateLabel}.</p>}
+        {totalN === 0 && <p className="mm-empty">No projects found for FY {fyLabel(year)}{manager ? ' (' + managerName + ')' : ''}, counted by {dateLabel}.</p>}
       </div>
     </Card>
   );

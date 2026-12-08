@@ -54,7 +54,7 @@ function App() {
           <h1 className="company">Adarsha Control and Automation Limited</h1>
           <Clock />
         </header>
-        <h2 className="page-title">PO Details</h2>
+        <h2 className="page-title">Adarsha Insight</h2>
         <nav className="tabs">
           <div className="tab-buttons" role="tablist">
             {TABS.map(([key, label]) => (

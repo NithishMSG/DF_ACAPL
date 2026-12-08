@@ -4,6 +4,7 @@
 // inside the question. It never writes SQL or touches the data. The page just ticks the filters.
 const config = require('./config');
 const skills = require('./skills');
+const skillsMd = require('./skills-md'); // v40: skills/ai-skills.md (shortcuts, rules, words, examples)
 
 function userError(message) {
   const err = new Error(message);
@@ -784,11 +785,13 @@ const AI_FORM = {
     amount_column: { type: 'string', enum: ['', 'value', 'billed', 'unbilled'] },
     amount_min: { type: 'number' }, amount_max: { type: 'number' },
     due_from: { type: 'string' }, due_to: { type: 'string' },
+    sort_by: { type: 'string' }, sort_desc: { type: 'boolean' }, top: { type: 'number' }, group_by: { type: 'string' }, // v40: the prompt asks for these, so the form must have room for them
   },
-  required: ['columns', 'all_columns', 'customers', 'managers', 'job_codes', 'years', 'statuses', 'amount_column', 'amount_min', 'amount_max', 'due_from', 'due_to'],
+  required: ['columns', 'all_columns', 'customers', 'managers', 'job_codes', 'years', 'statuses', 'amount_column', 'amount_min', 'amount_max', 'due_from', 'due_to', 'sort_by', 'sort_desc', 'top', 'group_by'],
 };
 
 function aiPrompt(all, now, context = '') {
+  const extras = skillsMd.promptExtras(config, now); // rules, words and examples from skills/ai-skills.md
   const labels = reportColumns().map((c) => c.label).join(', ');
   return [
     'You read a question about purchase-order projects and fill in a form. Answer with the JSON form only.',
@@ -810,6 +813,7 @@ function aiPrompt(all, now, context = '') {
     '- top: the number when the person says top N, bottom N or first N rows (0 = no limit).',
     '- group_by: the column to total per (customer, manager, segment, status ...) when the person says per, each, wise or group by; empty otherwise.',
     '- Leave a field empty ([], "" or 0) when the person did not ask for it.',
+    ...extras.rules,
     'Examples:',
     'Question: customer and billed of tata completed expiring next month',
     'Form: {"columns":["customer","billed"],"all_columns":false,"customers":["tata"],"managers":[],"job_codes":[],"years":[],"statuses":["completed"],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"<first day of next month>","due_to":"<last day of next month>",\"sort_by\":\"\",\"sort_desc\":true,\"top\":0,\"group_by\":\"\"}',
@@ -817,6 +821,7 @@ function aiPrompt(all, now, context = '') {
     'Form: {"columns":[],"all_columns":true,"customers":[],"managers":[],"job_codes":[],"years":["2025-26"],"statuses":[],"amount_column":"value","amount_min":50000000,"amount_max":0,"due_from":"","due_to":"",\"sort_by\":\"\",\"sort_desc\":true,\"top\":0,\"group_by\":\"\"}',
     'Question: top 5 customers by total value',
     'Form: {"columns":["customer","value"],"all_columns":false,"customers":[],"managers":[],"job_codes":[],"years":[],"statuses":[],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"","due_to":"","sort_by":"value","sort_desc":true,"top":5,"group_by":"customer"}',
+    ...extras.examples,
   ].join('\n');
 }
 
@@ -832,7 +837,7 @@ async function askOllama(question, all, now, context = '') {
       signal: controller.signal,
       body: JSON.stringify({
         model: ai.model, stream: false, format: AI_FORM, keep_alive: '30m',
-        options: { temperature: 0, num_ctx: 3072, num_predict: 400 },
+        options: { temperature: 0, num_ctx: skillsMd.promptExtras(config, now).count ? 4096 : 3072, num_predict: 450 }, // a longer prompt (skills file) needs a bigger memory
         messages: [{ role: 'system', content: aiPrompt(all, now, context) }, { role: 'user', content: question }],
       }),
     });
@@ -1050,7 +1055,7 @@ function followUp(text, all, now, prev) {
     const done = applyPositional(place, columns);
     head = head.slice(0, place.start) + ' ' + head.slice(place.end);
     if (done) { columns = done.columns; changes.push(done.change); understood = true; }
-    else changes.push(`there are only ${columns.length} columns in the report above, so nothing was changed there`);
+    else { understood = true; changes.push(`that does not fit the ${columns.length} column${columns.length === 1 ? '' : 's'} of the report above (at least one column must stay), so no column was changed`); }
   }
 
   // sort, top N, group, answers, and taking them away again ("top 3", "sort by billed", "per customer", "remove the grouping")
@@ -1157,10 +1162,21 @@ async function planByAi(text, all, now, context = '') {
   return { ok: true, plan: { ...plan, via: 'ai', notes: [...new Set([...plan.notes, `Read with the local AI (${ai.model}). Please check the filters above.`])] } };
 }
 
+// v40: the question first goes through the skills file Shortcuts (and the month-range reader); then the normal order below runs.
+// When a question was rewritten, the report says so, so nothing is changed silently.
+async function reportPlanSmart(question, all, now = new Date(), previous = null, fresh = false) {
+  const raw = String(question || '').trim().slice(0, 500);
+  const { text, changes } = skillsMd.applyShortcuts(raw, config, now);
+  const plan = await reportPlanSmartCore(changes.length ? text.slice(0, 500) : question, all, now, previous, fresh);
+  if (!changes.length || !plan || plan.reset) return plan;
+  const said = changes.map((c) => `\"${c.from}\" was read as \"${c.to}\"`).join('; ');
+  return { ...plan, notes: [...(plan.notes || []), `Skills file: ${said}.`] };
+}
+
 // The one function the Custom tab uses now. `previous` = { columns: [column names], filters } of the report on screen (or null);
 // `fresh` = true when the person clicked an example or a Recents line (always a new report).
 // Order: follow-up (quick reader) -> new report (quick reader) -> the local AI only when the quick reader is stuck.
-async function reportPlanSmart(question, all, now = new Date(), previous = null, fresh = false) {
+async function reportPlanSmartCore(question, all, now = new Date(), previous = null, fresh = false) {
   const text = String(question || '').trim().slice(0, 500);
   if (!text) throw userError('Type what report you want first.');
   const ai = aiSettings();
@@ -1188,6 +1204,35 @@ async function reportPlanSmart(question, all, now = new Date(), previous = null,
   return { ...rules, notes: [...(viaAi.soft ? rules.notes : rules.notes.filter((n) => n !== NOTHING_REPORT)), viaAi.note] };
 }
 
+// v40: checks the skills file against the real names: what every shortcut and example would do. Used by `node check-skills.js`.
+async function checkSkills(all, now = new Date()) {
+  const data = skillsMd.load(config);
+  const problems = data.problems.slice();
+  const sayPlan = (plan) => (plan.empty ? `NOT UNDERSTOOD: ${(plan.notes || []).join(' ').slice(0, 120)}` : plan.summary);
+  const shortcuts = data.shortcuts.map((sc) => {
+    const sample = `projects ${sc.phrases[0]}`;
+    const { text } = skillsMd.applyShortcuts(sample, config, now);
+    const plan = reportPlan(text, all, now);
+    const ok = !plan.empty;
+    if (!ok) problems.push({ where: `Shortcut "${sc.phrases[0]}"`, text: `"${text}" is not understood by the reader` });
+    return { phrase: sc.phrases.join(' | '), meaning: skillsMd.applyShortcuts(`projects ${sc.phrases[0]}`, config, now).text, ok, result: sayPlan(plan) };
+  });
+  const examples = data.examples.map((ex) => {
+    const { form, problems: bad } = skillsMd.parseForm(ex.form, now);
+    if (bad.length) { problems.push({ where: `Example "${ex.title}"`, text: bad.join('; ') }); return { title: ex.title, ok: false, result: bad.join('; ') }; }
+    const sentence = formToSentence(cleanForm(form));
+    const plan = reportPlan(sentence, all, now);
+    const named = [...(form.customers || []), ...(form.managers || []), ...(form.job_codes || [])];
+    const missing = named.length && !['customer', 'incharge', 'acaRef'].some((k) => (plan.filters[k] || []).length);
+    const ok = !plan.empty && !missing;
+    if (!ok) problems.push({ where: `Example "${ex.title}"`, text: missing ? `the name(s) ${named.join(', ')} were not found among the real customers / managers / job codes` : 'the form does not make a report' });
+    return { title: ex.title, ok, result: sayPlan(plan) };
+  });
+  const extras = skillsMd.promptExtras(config, now);
+  return { file: data.file, found: data.found, shortcuts, examples, rules: data.rules.length, words: data.words.length, problems,
+    prompt: { used: extras.used, max: extras.maxChars, dropped: extras.dropped } };
+}
+
 // Loads the model into memory when the server starts, so the first question is not slow. Does nothing if Ollama is off.
 function warmUp() {
   const ai = aiSettings();
@@ -1198,4 +1243,6 @@ function warmUp() {
   }).catch(() => {});
 }
 
-module.exports = { askToFilters, parseByRules, reportPlan, reportPlanSmart, reportColumns, warmUp, columnAt, skillEnv };
+module.exports = { askToFilters, parseByRules, reportPlan, reportPlanSmart, reportColumns, warmUp, columnAt, skillEnv, checkSkills, aiPrompt };
+// v43: everyday-wording reader (intent.js). Delete this line to switch it off.
+require('./intent').install(module.exports, { reportPlan, planByAi, aiSettings, cleanPrevious, describe, emptyFilters });

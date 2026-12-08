@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 import { formatValue, niceText, inr } from './util';
 
 const MAX_CHARS = 13;
+const FIRST_ROWS = 200; // v39: only the first rows are drawn at once; more are drawn while you scroll down (drawing thousands of rows in one go made the page slow)
+const MORE_ROWS = 500;
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 // The searched words are wrapped in <mark>. React adds everything as plain text, never as HTML.
@@ -69,6 +71,14 @@ export default function Table({ settings, rows, totals, words, loading, selected
   const [pinned, setPinned] = useState(null);
   const sum = columns.reduce((t, c) => t + c.width, 0);
   const sorted = useMemo(() => sortRows(rows, sort, columns), [rows, sort, columns]);
+  // How many rows are drawn so far. It starts again at FIRST_ROWS whenever the rows or the sorting change.
+  const [grow, setGrow] = useState({ list: null, n: FIRST_ROWS });
+  const drawn = grow.list === sorted ? grow.n : FIRST_ROWS;
+  const drawMore = (n) => setGrow({ list: sorted, n: Math.min(sorted.length, drawn + n) });
+  const onScroll = (e) => { // near the bottom of the drawn rows: draw some more
+    const box = e.currentTarget;
+    if (drawn < sorted.length && box.scrollTop + box.clientHeight > box.scrollHeight - 900) drawMore(MORE_ROWS);
+  };
 
   const closeAll = () => { setBubble(null); setPinned(null); setHoverTotal(null); };
   useEffect(() => {
@@ -88,6 +98,14 @@ export default function Table({ settings, rows, totals, words, loading, selected
   const rowKeys = (e, row) => {
     if (e.key === 'Enter') { onSelect(row); return; }
     const body = e.currentTarget.parentNode;
+    // End, or Down on the last drawn row, while more rows are not drawn yet: draw them first, then move.
+    if (drawn < sorted.length && (e.key === 'End' || (e.key === 'ArrowDown' && !e.currentTarget.nextElementSibling))) {
+      e.preventDefault();
+      const wasLast = e.currentTarget;
+      drawMore(e.key === 'End' ? sorted.length : MORE_ROWS);
+      setTimeout(() => { const to = e.key === 'End' ? body.lastElementChild : wasLast.nextElementSibling; if (to) { to.focus(); to.click(); } }, 0);
+      return;
+    }
     const target = { ArrowDown: e.currentTarget.nextElementSibling, ArrowUp: e.currentTarget.previousElementSibling, Home: body.firstElementChild, End: body.lastElementChild };
     if (!(e.key in target)) return;
     e.preventDefault();
@@ -113,7 +131,7 @@ export default function Table({ settings, rows, totals, words, loading, selected
   };
 
   return (
-    <section className={'table-wrap' + (loading ? ' is-loading' : '')} aria-busy={loading}>
+    <section className={'table-wrap' + (loading ? ' is-loading' : '')} aria-busy={loading} onScroll={onScroll}>
       <table id="projects">
         <colgroup>{columns.map((c) => <col key={c.column} style={{ width: (c.width / sum) * 100 + '%' }} />)}</colgroup>
         <thead>
@@ -136,7 +154,7 @@ export default function Table({ settings, rows, totals, words, loading, selected
           </tr>
         </thead>
         <tbody>
-          {sorted.map((row, i) => (
+          {sorted.slice(0, drawn).map((row, i) => (
             <tr key={row[settings.columns.year] + '|' + row[settings.columns.acaRef] + '|' + i} tabIndex={0} className={row === selected ? 'selected' : undefined}
               onClick={() => onSelect(row)} onKeyDown={(e) => rowKeys(e, row)}>
               {columns.map((c) => cell(row, c))}

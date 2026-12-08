@@ -3,16 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Data Filtering | Adarsha Control and Automation Limited</title>
+  <meta name="theme-color" content="#141d52" />
+  <title>Adarsha Insight | Adarsha Control and Automation Limited</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" /> <!-- fonts: Inter (page) and Playfair Display (company name and banner) -->
   <link rel="stylesheet" href="style.css" /> <!-- all the styling, in one file -->
+  <!-- the app icon: SVG for modern browsers, PNG / ICO for the others, and one for a phone's home screen -->
+  <link rel="icon" type="image/svg+xml" href="app-logo.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+  <link rel="alternate icon" href="favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 </head>
 <body>
   <!-- React builds the whole page inside this box (source code is in the src folder) -->
   <div id="root" style="display: contents"></div>
-  <script src="/vendor/chart.umd.js"></script> <!-- Chart.js (if missing, the page uses simple built-in charts) -->
-  <script src="react-app.js"></script>
+  <!-- defer: the page shows first, the scripts run right after (same order as before) -->
+  <script defer src="/vendor/chart.umd.js"></script> <!-- Chart.js (if missing, the page uses simple built-in charts) -->
+  <script defer src="react-app.js"></script>
+  <!-- fonts: Inter (page) and Playfair Display (company name and banner). Loaded LAST so that waiting for Google never delays the page. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" />
 </body>
 </html>

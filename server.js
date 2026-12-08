@@ -112,6 +112,17 @@ app.post('/api/projects', wrap(async (req, res) => {
   res.json(await queries.getProjects(pool, readFilters(req.body))); // { rows, count, total }
 }));
 
+// 4b) v39 (fast): what the Projects tab needs, in ONE answer: { options, rows, count, total, totals }.
+//     Only 2 questions go to MySQL (the old way used 12). /api/options and /api/projects above still work as before.
+app.post('/api/page', wrap(async (req, res) => {
+  res.json(await queries.getPage(pool, readFilters(req.body)));
+}));
+
+// 4c) v39: the Charts tab data (Segment bars and the monthly line chart), asked for only while the Charts tab is open.
+app.post('/api/charts', wrap(async (req, res) => {
+  res.json(await queries.getCharts(pool, readFilters(req.body)));
+}));
+
 // 5) API: full details of one clicked project.
 app.get('/api/project', wrap(async (req, res) => {
   const year = typeof req.query.year === 'string' ? req.query.year : '';
@@ -318,7 +329,7 @@ async function checkSetup() {
 
     for (const entry of config.yearTables) {
       currentTable = entry.table;
-      const [, fields] = await pool.query(`SELECT * FROM \`${entry.table}\` LIMIT 1`);
+      const [, fields] = await pool.query(`SELECT * FROM \`${entry.table}\` LIMIT 0`); // LIMIT 0: only the column names are needed, so the view is not built (18 views x LIMIT 1 made the start slow)
       const actual = fields.map((f) => f.name);
       const lower = actual.map((n) => n.toLowerCase());
       const missing = [...new Set(needed)].filter((n) => !lower.includes(n.toLowerCase()));

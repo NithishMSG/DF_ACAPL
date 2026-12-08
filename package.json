@@ -1,7 +1,10 @@
 {
   "scripts": {
     "start": "node server.js",
-    "build": "esbuild src/main.jsx --bundle --minify --jsx=automatic --target=es2020 --banner:js=\"/*GENERATED_by_npm_run_build,_do_not_edit*/\" --outfile=public/react-app.js"
+    "build": "esbuild src/main.jsx --bundle --minify --jsx=automatic --target=es2020 --banner:js=\"/*GENERATED_by_npm_run_build,_do_not_edit*/\" --outfile=public/react-app.js",
+    "test": "node --test",
+    "test:e2e": "playwright test -c e2e",
+    "test:system": "node --test --test-concurrency=1 \"system/*.system.js\""
   },
   "dependencies": {
     "chart.js": "^4.4.7",
@@ -10,6 +13,7 @@
     "mysql2": "^3.24.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "esbuild": "^0.28.2",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"

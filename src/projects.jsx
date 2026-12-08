@@ -30,6 +30,7 @@ function useProjects(settings, dataVersion) {
   const [data, setData] = useState(NOTHING);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [settled, setSettled] = useState(null); // the request that produced the data on screen
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const first = useRef(true);
@@ -46,9 +47,9 @@ function useProjects(settings, dataVersion) {
         const wrong = body.expiryFrom && body.expiryTo && body.expiryFrom > body.expiryTo ? `${due} "from" is after "to". Please correct the dates.`
           : body.amountMin !== '' && body.amountMax !== '' && Number(body.amountMin) > Number(body.amountMax) ? 'Amount "From" is bigger than "To". Please correct the amounts.' : '';
         if (wrong) { setData({ ...NOTHING }); setError(wrong); setLoading(false); return; }
-        // Both answers are asked for at the same time (before: one after the other). If a ticked value turns out to be
-        // impossible, the data answer is thrown away below and asked for again, exactly as before.
-        const [fresh, result] = await Promise.all([postJSON('/api/options', body), postJSON('/api/projects', body)]);
+        // If a ticked value turns out to be impossible, the data answer is thrown away below and asked for again, exactly as before.
+        // ONE request (v39): the dropdown lists and the table rows come together (2 MySQL questions instead of 12).
+        const { options: fresh, ...result } = await postJSON('/api/page', body);
         if (stale) return;
         setOptions(fresh);
         // Drop any ticked value that is no longer possible; this starts one more round.
@@ -58,7 +59,7 @@ function useProjects(settings, dataVersion) {
           if (kept.length !== filters[key].length) pruned[key] = kept;
         });
         if (Object.keys(pruned).length) { setFilters((f) => ({ ...f, ...pruned })); return; }
-        setData(result); setError(''); setLoading(false);
+        setData(result); setSettled(body); setError(''); setLoading(false);
       } catch (err) {
         if (!stale) { setError('Could not load data: ' + err.message); setLoading(false); }
       }
@@ -69,7 +70,7 @@ function useProjects(settings, dataVersion) {
   const update = useCallback((patch) => setFilters((f) => ({ ...f, ...patch })), []);
   const reset = useCallback(() => setFilters(emptyFilters(settings)), [settings]);
   const request = () => toRequest(filters, optionsRef.current);
-  return { filters, options, data, loading, error, update, reset, request };
+  return { filters, options, data, loading, error, settled, update, reset, request };
 }
 
 // One chip for every filter that is switched on; the x switches just that one off.
@@ -142,7 +143,24 @@ function SearchRow({ search, onSearch }) {
 
 // view = 'projects' (filters + table + details) or 'charts' (filters + the three charts). Both share the same filters and data.
 export default function ProjectsView({ settings, active, view, dataVersion, onEdit }) {
-  const { filters, options, data, loading, error, update, reset, request } = useProjects(settings, dataVersion);
+  const { filters, options, data, loading, error, settled, update, reset, request } = useProjects(settings, dataVersion);
+
+  // v39: the Segment and monthly chart numbers are asked for only while the Charts tab is open (the Projects tab does not need them).
+  // `for` = the request they belong to; if the filters change while the Charts tab is open they are asked for again.
+  const [charts, setCharts] = useState({ for: null });
+  useEffect(() => {
+    if (!settled || charts.for === settled) return undefined;
+    let stale = false;
+    // On the Charts tab: ask now. On the Projects tab: ask only after 1.5 seconds without a filter change, so the Charts tab opens
+    // at once when you go there, and a quick series of filter changes never waits for chart numbers.
+    const timer = setTimeout(() => {
+      postJSON('/api/charts', settled)
+        .then((d) => { if (!stale) setCharts({ for: settled, ...d }); })
+        .catch(() => { if (!stale) setCharts({ for: settled }); }); // if it fails the charts count the loaded rows instead
+    }, view === 'charts' ? 0 : 1500);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [view, settled]);
+  const chartData = useMemo(() => (charts.for === null ? null : { ...data, segmentCounts: charts.segmentCounts, monthlyCounts: charts.monthlyCounts }), [data, charts]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
   const [downloadError, setDownloadError] = useState('');
@@ -238,7 +256,8 @@ export default function ProjectsView({ settings, active, view, dataVersion, onEd
         {view === 'charts' && (
           <>
             {error && <p id="status" role="status" className="error">{error}</p>}
-            <Panels settings={settings} data={data} selected={selected} filters={filters} options={options} update={update} />
+            {chartData ? <Panels settings={settings} data={chartData} selected={selected} filters={filters} options={options} update={update} />
+              : <p className="cx-empty" role="status">Loading the charts...</p>}
           </>
         )}
       </main>
