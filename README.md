@@ -1,23 +1,28 @@
-# Adarsha Insight (Data Filtering): Adarsha Control and Automation Limited
+# Adarsha Insight
 
-A web app that runs on your own computer (project folder `DF_ACAPL`). It reads the project list from a MySQL database and shows it in a table with filters, a Charts tab, Excel downloads, a Custom report tab, and an Entry tab.
+A web app that runs on your own computer (project folder `DF_ACAPL`). It reads the project list from a MySQL database and shows it in a table with filters, a Charts tab, Excel downloads, a Custom report tab, and an Entry tab. Anyone can view and export; adding, editing and deleting need a login.
 
 The data now comes from ONE table that holds all the years. The app does not read that table directly: it reads read-only **views** made by `create_views.sql` (see "New database" below). The column names on the page are the column names of that table (Job-Code No., Project Manager, Customer Name, Order Amt., ...).
 
 ## What it does
 
+- **Header:** the Adarsha logo with "Insight", the four tabs, the date and time, and the **Log in** button at the far right. The app name (browser tab and installed app) is **Adarsha Insight**.
+- **Login** (see "Login and user IDs"): no login is needed to view, search, filter, use the Charts and Custom tabs, or download Excel files. Only a full-access ID can use Entry.
 - **Projects tab**
   - **Table** with 8 columns: Job-Code No., Project Manager, Customer Name, Job-Code Desc, Segment, Order Amt., Billed Amt., Un-Billed Amt. Click a column title to sort (A to Z, Z to A, off). The Total row at the bottom adds up all matching projects. The table box is sized to fill the rest of the window, so the page itself does not scroll. Only the first 200 rows are drawn at once; more are drawn as you scroll down.
   - **Filters** on the left: Job-Code No., Year, Project Manager, Customer Name, Segment, Procurement Status (each a tick-box list with Search, Select all, Clear and Done), Amount (Order / Billed / Un-Billed, with the From and To boxes one above the other so long amounts stay readable) and Due Date (from and to). The filter column is a card that always fits the window height, with the Reset Filters button pinned at its bottom; on short windows the boxes and spacing get slightly smaller. The Year is worked out from the end of the Job-Code No. (`ACAPL/78/14-15` is 2014-15).
   - **Summary bar** above the table: number of projects and the totals of Order, Billed and Un-Billed, with the Billed and Un-Billed share. (The small filter "chips" are switched off in `style.css`; the filter column shows what is active.)
   - **Search box** under the summary bar: keeps only the rows that contain what you type. Several words must all match, matches are highlighted, and the Total and the summary follow the rows shown. It searches the table columns only.
-  - **Full details:** click a row to see 17 fields (Job-Code No., Job-Code Desc, Customer Name, End User, Segment, Division, Job-Code Type, Order No., Order Date, Order Amt., Billed Amt., Un-Billed Amt., Expired Amt., Due Date, Project Manager, Sales Exec., Planning Remarks) and a Billing Progress bar. Empty fields are left out. The **Edit** button opens the project in the Entry tab.
+  - **Full details:** click a row to see 17 fields (Job-Code No., Job-Code Desc, Customer Name, End User, Segment, Division, Job-Code Type, Order No., Order Date, Order Amt., Billed Amt., Un-Billed Amt., Expired Amt., Due Date, Project Manager, Sales Exec., Planning Remarks) and a Billing Progress bar. Empty fields are left out. The **Edit** button (shown only when logged in with a full-access ID) opens the project in the Entry tab.
   - **Download** button at the bottom right under the table (see Excel downloads).
 - **Billed and Un-Billed fill each other.** When one of the two is empty and the Order Amt. and the other one are there: Un-Billed = Order - Billed, and Billed = Order - Un-Billed (never below 0). An amount that is stored is never changed, and when both are empty they stay empty. This is used everywhere (table, totals, summary, amount filter, details, Excel, Custom tab). Your data in MySQL is not changed. To switch it off add `fillAmounts: false` to `config.js`.
 - **Charts tab** (right after the Projects tab): three cards. The filters on the left and the summary bar above narrow every chart. The charts are drawn with [Chart.js](https://www.chartjs.org). Row 1 has Monthly Manager Performance (wide) and PO Expiry (narrow, the same height); row 2 has Projects by Segment across the whole width. Under 1100 px wide the three cards are stacked.
-  - **Monthly Manager Performance:** a line chart of the **number of projects** and the **project value (Order Amt.)** for each month of one **financial year** (April to March, written like the Year filter: `2025-26`). The card header has a **Year** list of financial years, a **Manager** list (All managers or one Project Manager) and a **Line / Combo** switch (Combo = value as bars + projects line). Three small cards show Total Projects, Total Project Value, and Avg Value / Project with the peak month. Each project is counted in the month of its **Due Date** (the average per month of the running financial year uses the months since April), the month the PO expires (`monthlyDateColumn` in `config.js`; write `'Order Date'` there to count by the month of ordering instead). These two lists only change this chart.
+  - **Monthly Manager Performance:** a line chart of the **number of projects** and the **project value (Order Amt.)** for each month of one **financial year** (April to March, written like the Year filter: `2025-26`). The card header has a **Year** list of financial years, a **Manager** list (All managers or one Project Manager) and a **Line / Combo** switch (Combo = value as bars + projects line). Two small cards show Total Projects and Total Project Value, each with its average per month. Each project is counted in the month of its **Due Date** (the average per month of the running financial year uses the months since April), the month the PO expires (`monthlyDateColumn` in `config.js`; write `'Order Date'` there to count by the month of ordering instead). These two lists only change this chart.
   - **PO Expiry:** how many POs have their Due Date in each month of the chosen year (completed and cancelled projects are not counted). The twelve months are tiles (4 across, 3 down): the month name, the count in the middle; a month that has POs has a dark outline, past months are pink with red numbers, and this month has a blue ring.
+    - **Click a month** to see its projects. The heading becomes the month and year (for example `March 2026`), and the tiles are replaced by a list: Job-Code No., Order Amt., Customer Name, Project Manager, status and due date, earliest first. A **red** card means the due date has passed; a **blue** card means it is still ongoing. **All months** goes back.
   - **Projects by Segment:** one bar for every Segment, with a **Count / Value** switch. The box scrolls when there are many segments. A project you selected on the Projects tab has its segment outlined.
+    - **Click a bar** to see that segment's projects. The other bars disappear, the chosen bar slides to the left and grows, and the list appears beside it (plain cards, earliest due date first, all statuses, 200 at a time with **Show more**). Click the bar again or **All segments** to go back. The slide is skipped when Windows "Animation effects" is off.
+    - Both lists follow the filters on the left. They list only the projects the page has loaded; if a filter matches more than that, narrow it down.
   - The Billing progress doughnut, Project Managers and Top Customers charts are no longer on the Charts tab. Use the Project Manager, Customer Name and Segment filters on the left instead.
 - **Excel downloads** (a Save window opens first: type a new file name and click **Browse and save...** to choose the folder in Chrome or Edge; other browsers save to the Downloads folder):
   - the whole filtered table (the Download button under the table),
@@ -42,7 +47,7 @@ The data now comes from ONE table that holds all the years. The app does not rea
   **Skills file.** `skills/ai-skills.md` lets you add your own **Shortcuts** (a phrase that means something else, with `{today}`, `{fy}` ... placeholders), **Rules**, **Words** and **Examples** for the Custom tab and the local AI, without touching code. The file is re-read when it changes. Month ranges such as `between january 2027 and march 2027` are understood without the file.
 
   **Sort, top N, group and answers.** `sort by due date`, `highest value first`, `top 5 by value`, `bottom 3 by billed`, `total value per customer`, `manager wise total unbilled`, `how many projects are completed?`, `total billed of tata`, `average value`, `which customer has the highest value?`. These also work as follow-ups (`top 3`, `per customer`), and can be taken away again (`remove the grouping`, `remove the sorting`). The Excel download of a report has the same sorting, grouping and top N as the screen. See "Custom tab: what it understands".
-- **Entry tab** (password protected): a form to add, update and delete projects, with the same Billed / Un-Billed fill while you type. **With the read-only views it cannot save anything** (see Safety).
+- **Entry tab** (full-access login only): a form to add, update and delete projects, with the same Billed / Un-Billed fill while you type. Without the right login it shows "Entry needs a full-access login". **With the read-only views it cannot save anything** (see Safety).
 
 ## What you need
 
@@ -76,9 +81,8 @@ The table keeps its amounts and dates as text and has no Year column, so the app
    DB_PASSWORD=your_mysql_password
    DB_NAME=your_database
    PORT=3000
-   ENTRY_PASSWORD=a_different_strong_password
    ```
-   Never share or upload `.env`. Use a different password for `ENTRY_PASSWORD` than for the database.
+   Never share or upload `.env`. (`ENTRY_PASSWORD` is no longer used; delete the line if you still have it.)
 3. Check `config.js`. It is the only file that lists the view names, column names, table columns, details fields and status list:
    - `yearTables`: one line per financial year (the views).
    - `columns`: which column is the Project Manager, Customer Name, Segment, Due Date and Job-Code No.
@@ -90,6 +94,27 @@ The table keeps its amounts and dates as text and has no Year column, so the app
    - `allView` and `cacheSeconds`: speed. With `allView: 'v_all_projects'` every question reads the table once instead of once per year view; the same question is answered from memory for `cacheSeconds` seconds.
    - `ai`: the optional local AI of the Custom tab (see below).
    - `intent`: the everyday-wording reader of the Custom tab (all optional: `{ enabled, hinglish, aiWhenUnclear, aiHints, minUnexplained }`; `enabled: false` switches it off).
+
+## Login and user IDs
+
+IDs are kept in `users.json` in the project folder. Passwords are not stored in it, only a scrambled form (scrypt hash). Manage the IDs from a terminal in the project folder, on the computer that runs the app:
+
+```
+node add-user.js add <id> --name "Full Name"
+node add-user.js list
+```
+
+`add` asks for the password twice (at least 8 characters). The other commands are `passwd <id>`, `disable <id>`, `enable <id>` and `remove <id>`. No restart is needed after a change.
+
+| Who | View, search, charts, Custom, Excel | Entry (add, edit, delete) |
+|---|---|---|
+| Not logged in | Yes | No |
+| Role `viewer` (`--role viewer`) | Yes | No |
+| Role `full` | Yes | Yes |
+
+A login ends after 30 minutes without use, when the server restarts, or when the ID is disabled or removed. Reloading the page in the same browser tab keeps you logged in.
+
+Keep `users.json` when you update or reinstall the app, and do not share or upload it (add it to `.gitignore`).
 
 ## Run
 
@@ -110,7 +135,7 @@ The page is written in **React** (the `src` folder). `public/react-app.js` is th
 
 - After changing `public/style.css` or `public/index.html`: press Ctrl+F5.
 - After changing anything in `src`: run `npm install` (first time only), then `npm run build`, restart the server, then press Ctrl+F5.
-- After changing `config.js`, `queries.js`, `server.js`, `excel.js`, `ask.js` or `skills.js`: restart the server.
+- After changing `config.js`, `queries.js`, `server.js`, `excel.js`, `ask.js`, `skills.js` or `auth.js`: restart the server.
 
 On start, the server checks the database and every year view. If a view or a column name in `config.js` is wrong, it says which one and stops.
 
@@ -122,7 +147,7 @@ Unit tests are in the `test` folder. They use Node's built-in test runner (nothi
 npm test
 ```
 
-You should see `# fail 0` at the end (a few hundred tests, a few seconds). What is tested: `skills.test.js` (sort, top N, group, answers), `ask.test.js` (columns, names, status, amounts, dates, spelling, follow-ups, column positions), `queries.test.js` (the SQL and its parameters, injection safety, sort / limit / group, cache), `excel.test.js` (the .xlsx files), `util.test.js` (the page helpers in `src/util.js`), `config.test.js` (the settings agree with each other), `server.test.js` (the web routes), `intent.test.js` and `skills_md.test.js` (the everyday-wording reader and the skills file). Run `npm test` after every change to `config.js`, `ask.js`, `skills.js`, `queries.js`, `server.js` or `excel.js`. The unit tests do not cover how the page looks in the browser, the real MySQL server, or the real local AI.
+You should see `# fail 0` at the end (a few hundred tests, a few seconds). What is tested: `skills.test.js` (sort, top N, group, answers), `ask.test.js` (columns, names, status, amounts, dates, spelling, follow-ups, column positions), `queries.test.js` (the SQL and its parameters, injection safety, sort / limit / group, cache), `excel.test.js` (the .xlsx files), `util.test.js` (the page helpers in `src/util.js`), `config.test.js` (the settings agree with each other), `server.test.js` (the web routes), `intent.test.js` and `skills_md.test.js` (the everyday-wording reader and the skills file), `auth.test.js` (login and roles). Some older tests in `test`, `e2e` and `system` still expect the old Entry password, so they will fail until they are updated. Run `npm test` after every change to `config.js`, `ask.js`, `skills.js`, `queries.js`, `server.js` or `excel.js`. The unit tests do not cover how the page looks in the browser, the real MySQL server, or the real local AI.
 
 Two more suites run against your real database (read-only, unless stated):
 
@@ -140,8 +165,11 @@ package.json        the packages the app needs (and the React build tools)
 node_modules/       the installed packages (made by npm install, never uploaded)
 config.js           view and column names, widths, details fields, status list
 create_views.sql    MySQL script that makes the read-only views (run it in MySQL Workbench)
-server.js           web server, Entry password and lock, Excel routes, /api/report,
+server.js           web server, Excel routes, /api/report,
                     and /vendor (serves Chart.js from node_modules)
+auth.js             login, roles, wrong-password lock and the Entry guard
+add-user.js         adds and manages the user IDs (run it in a terminal)
+users.json          the user IDs (made by add-user.js; keep it private)
 queries.js          all database queries (view, filter, Billed/Un-Billed fill, add, edit, delete)
 ask.js              turns a typed Custom-tab request into columns + filters (also follow-ups and the local AI)
 intent.js           everyday-wording reader (chatty, text-speak, Hinglish) in front of ask.js
@@ -157,11 +185,12 @@ test/               the unit tests (run with npm test)
 Project_Handoff_vNN.md   notes for the next chat with the assistant
 src/                the React source code of the page
   main.jsx          header, clock, tabs
+  login.jsx         the Log in button and box
   projects.jsx      loading data, summary bar, search box, filter chips
   filters.jsx       the filter column
   table.jsx         the projects table
   details.jsx       the details box
-  panels.jsx        the three cards of the Charts tab (line chart, PO Expiry months, Segment bars)
+  panels.jsx        the three cards of the Charts tab (line chart, PO Expiry months, Segment bars) and their project lists
   entry.jsx         Entry tab
   custom.jsx        Custom tab
   util.js           shared helpers
@@ -196,8 +225,8 @@ public/
 
 - The views are **read-only on purpose**: the base view in `create_views.sql` ends with the line `LIMIT 18446744073709551615`. Never remove that line. Without it a delete in the Entry tab would delete the real row in your table (this was tested).
 - Because of that, the **Entry tab cannot add, update or delete** with the new database. The form still opens and fills Billed / Un-Billed, but saving ends with an error message ("Something went wrong on the server" or "not updatable"). Change the data in MySQL or in the source program.
-- The app only opens on this computer (`127.0.0.1`). To share it on the office network you must set `HOST=0.0.0.0` in `.env`, and first add proper logins and HTTPS. See the security notes in the project handoff.
-- The Entry tab is locked behind `ENTRY_PASSWORD`. Four wrong passwords block it for 60 seconds, and one more wrong password after that blocks it for 30 minutes.
+- The app only opens on this computer (`127.0.0.1`). To share it on the office network you must set `HOST=0.0.0.0` in `.env`. Passwords then travel unencrypted unless you also set up HTTPS. See the security notes in the project handoff.
+- Entry is checked on the server: only a logged-in ID with role `full` can use it. Four wrong passwords block that computer for 60 seconds, and one more wrong password after that blocks it for 30 minutes.
 - All database values go through placeholders, so typed text cannot change the SQL.
 - The page only loads scripts from its own address (Chart.js is served by the app itself, not from the internet).
 - For real use, create a read-only MySQL user for the app (SELECT only) and keep `.env` private.
@@ -221,6 +250,11 @@ public/
 | Page shows old buttons or missing filters | Run `npm run build`, then press Ctrl+F5, and check the newest `index.html`, `react-app.js` and `style.css` are in `public` |
 | "The server gave an unexpected answer" | An old `server.js` is running. Stop it and start `node server.js` again |
 | Download says the feature is missing | `server.js` or `excel.js` is old or missing |
+| Login says there are no user IDs | Run `node add-user.js add <id> --name "Full Name"` in the project folder |
+| Forgot a password | `node add-user.js passwd <id>` |
+| The page suddenly shows you as logged out | The login ended (30 minutes unused, server restarted, or ID disabled). Log in again |
+| `Cannot find module './auth'` at start | `auth.js` is not in the project folder next to `server.js` |
+| The installed app still shows the old name or icon | Uninstall it and install it again from the browser |
 | `Cannot find module './skills'` at start | The new `skills.js` is not in the project folder next to `ask.js` and `server.js` |
 | The Custom tab does not understand `top 5`, `per customer` or `how many` | An old `ask.js` or `custom.jsx` is in use. Put the newest `ask.js`, `skills.js` and `server.js` in the project folder, run `npm run build`, restart, then press Ctrl+Shift+R |
 | The Custom tab says the local AI is not available | Ollama is not running or the model is not installed (see "Local AI"). The quick reader still works. To stop the message set `ai.enabled: false` in `config.js` |

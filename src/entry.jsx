@@ -1,50 +1,21 @@
-// The Entry tab: password lock, then add, update and delete projects.
+// The Entry tab: needs a full-access login (header button), then add, update and delete projects.
 //
 // SAFETY RULE: while a project is open, "loaded" remembers its year, ACA Ref No and row key TOGETHER.
 // Update and Delete only ever use "loaded". If the find box shows a different ref, both buttons are switched off.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { session, getJSON, postJSON, inr, prettyLabel, titleCase, plain } from './util';
+import { useEffect, useRef, useState } from 'react';
+import { getJSON, postJSON, inr, prettyLabel, titleCase, plain } from './util';
 import { filterLabels } from './filters';
 
-const waitText = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} sec` : `${s} sec`);
-
-function LockCard({ active, message, setMessage, onUnlock }) {
-  const [password, setPassword] = useState('');
-  const [wait, setWait] = useState(0);
-  const input = useRef(null);
-  useEffect(() => { // still blocked after a page reload?
-    getJSON('/api/entry/lockstatus').then((d) => { if (d.retryAfter > 0) setWait(Math.ceil(d.retryAfter)); }).catch(() => {});
-  }, []);
-  useEffect(() => {
-    if (!wait) return undefined;
-    const t = setTimeout(() => { setWait(wait - 1); if (wait === 1) setMessage({ text: 'You can try again now.' }); }, 1000);
-    return () => clearTimeout(t);
-  }, [wait]);
-  useEffect(() => { if (active && !wait) input.current.focus(); }, [active, !wait]);
-
-  const unlock = async () => {
-    if (!password) return setMessage({ text: 'Type the password first.', bad: true });
-    try {
-      const data = await postJSON('/api/entry/login', { password });
-      setPassword(''); setMessage({ text: '' });
-      onUnlock(data.token);
-    } catch (err) {
-      setPassword('');
-      if (err.retryAfter) setWait(Math.ceil(err.retryAfter));
-      else setMessage({ text: err.message, bad: true });
-    }
-  };
+// Shown instead of the form when nobody (or only a read-and-export ID) is logged in. The login itself is the button in the header.
+function LoginNeeded({ user, notice, onLogin }) {
   return (
     <section id="entry-lock" className="entry-card entry-lock">
-      <h3>Entry is locked</h3>
-      <p className="entry-hint">Enter the password to add, edit or delete projects.</p>
-      <p id="entry-lock-msg" role="status" className={wait || message.bad ? 'error' : ''}>{wait ? `Too many wrong passwords. Try again in ${waitText(wait)}.` : message.text}</p>
+      <h3>Entry needs a full-access login</h3>
+      <p className="entry-hint">Everyone can read the projects and download Excel files without logging in. To add, edit or delete projects, log in with a full-access ID.</p>
+      {notice && <p id="entry-lock-msg" role="status" className="error">{notice}</p>}
+      {user && <p id="entry-lock-msg" role="status">You are logged in as {user.name}. This ID can read and export only.</p>}
       <div className="entry-find">
-        <label className="entry-field">Password
-          <input ref={input} type="password" id="entry-password" autoComplete="current-password" disabled={wait > 0} value={password}
-            onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') unlock(); }} />
-        </label>
-        <button id="entry-unlock" className="btn" type="button" disabled={wait > 0} onClick={unlock}>Unlock</button>
+        <button id="entry-login" className="btn" type="button" onClick={onLogin}>{user ? 'Log in with another ID' : 'Log in'}</button>
       </div>
     </section>
   );
@@ -304,7 +275,7 @@ function Form({ settings, onLock, onChanged, pending, onPendingDone }) {
           {loaded && <button id="entry-update" className="btn" type="button" disabled={!ready || mismatch || asking} onClick={() => save('update')}>Update project</button>}
           {loaded && <button id="entry-delete" className="btn btn-delete" type="button" disabled={!ready || mismatch || asking} onClick={() => setAsking(true)}>Delete project</button>}
           <button id="entry-clear" className="btn" type="button" disabled={busy || asking} onClick={() => clearForm()}>New / clear form</button>
-          <button id="entry-lockbtn" className="btn btn-lock" type="button" onClick={onLock}>Lock Entry</button>
+          <button id="entry-lockbtn" className="btn btn-lock" type="button" onClick={onLock}>Log out</button>
         </div>
         {asking && loaded && !mismatch && (
           <div className="delete-confirm" role="alertdialog" aria-label="Confirm delete">
@@ -322,22 +293,14 @@ function Form({ settings, onLock, onChanged, pending, onPendingDone }) {
   );
 }
 
-export default function EntryView({ settings, active, onChanged, pending, onPendingDone }) {
-  const [unlocked, setUnlocked] = useState(false);
-  const [message, setMessage] = useState({ text: '' });
-  const lock = useCallback((text) => { session.token = ''; setUnlocked(false); setMessage({ text, bad: true }); }, []);
-  session.onLocked = lock;
-  const lockNow = async () => {
-    try { await postJSON('/api/entry/logout', {}); } catch (err) { /* locking this page is what matters */ }
-    onPendingDone();
-    lock('Entry is locked.');
-  };
+export default function EntryView({ settings, active, user, notice, onLogin, onLogout, onChanged, pending, onPendingDone }) {
+  const lockNow = async () => { onPendingDone(); await onLogout(); };
   return (
     <div className={'entry' + (active ? '' : ' hidden')} id="entry-view">
-      {/* When locked, the form is removed completely, so nothing typed stays on screen */}
-      {unlocked
+      {/* Without a full-access login the form is removed completely, so nothing typed stays on screen */}
+      {user && user.role === 'full'
         ? <Form settings={settings} onLock={lockNow} onChanged={onChanged} pending={pending} onPendingDone={onPendingDone} />
-        : <LockCard active={active} message={message} setMessage={setMessage} onUnlock={(token) => { session.token = token; setUnlocked(true); }} />}
+        : <LoginNeeded user={user} notice={notice} onLogin={onLogin} />}
     </div>
   );
 }

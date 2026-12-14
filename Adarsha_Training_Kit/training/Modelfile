@@ -1,0 +1,15 @@
+# Used by:  ollama create adarsha-qwen -f Modelfile
+# Change the file name after FROM to the .gguf file you got from train.py (keep it in the same folder as this Modelfile).
+FROM ./adarsha-qwen.gguf
+
+# Qwen2.5 chat format (the same one the model was trained with)
+TEMPLATE """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+"""
+PARAMETER stop "<|im_start|>"
+PARAMETER stop "<|im_end|>"
+PARAMETER temperature 0
+PARAMETER num_ctx 4096

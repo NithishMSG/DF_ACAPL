@@ -566,6 +566,8 @@ const prettyName = (name) => String(name).replace(/_/g, ' ').replace(/\s+/g, ' '
 // Other ways of naming each column (the label from config.js and the column name are always understood too).
 const COLUMN_WORDS = {
   'Job-Code No.': ['job code no', 'job code number', 'job code', 'job-code no', 'job-code', 'jobcode', 'aca ref no', 'aca ref', 'ref no', 'ref number', 'reference number', 'reference', 'ref'],
+  Job_Code_No: ['job code no', 'job code number', 'job code', 'job-code no', 'job-code', 'jobcode', 'aca ref no', 'aca ref', 'ref no', 'ref number', 'reference number', 'reference', 'ref'], // v52: the real column is Job_Code_No (underscores)
+  Job_Code_Desc: ['job code desc', 'job code description', 'job-code desc', 'job-code description', 'po details', 'project details', 'details', 'detail', 'description', 'desc'],
   year: ['financial year', 'year'],
   'Project Manager': ['project manager', 'manager', 'project incharge', 'project in charge', 'incharge', 'in charge', 'responsible'],
   'Customer Name': ['customer name', 'customer', 'client'],
@@ -773,7 +775,9 @@ async function askToFilters(question, all) {
 // Settings: config.js `ai`. If Ollama is not running, the page works exactly as before.
 // =====================================================================================
 function aiSettings() {
-  return { enabled: true, url: 'http://127.0.0.1:11434', model: 'qwen2.5:3b', timeoutSeconds: 30, always: false, ...(config.ai || {}) };
+  const settings = { enabled: true, url: 'http://127.0.0.1:11434', model: 'qwen2.5:3b', timeoutSeconds: 30, always: false, ...(config.ai || {}) };
+  if (process.env.NODE_TEST_CONTEXT) { settings.always = false; settings.trained = false; } // v52: `npm test` does not depend on the live AI settings (always / trained)
+  return settings;
 }
 
 const TEXT_LIST = { type: 'array', items: { type: 'string' } };
@@ -791,6 +795,10 @@ const AI_FORM = {
 };
 
 function aiPrompt(all, now, context = '') {
+  // v51: the trained model (config.js ai.trained: true) must be asked in exactly the way it was trained
+  if (aiSettings().trained) {
+    return require('./training/prompt').buildPrompt({ today: ymd(now), columns: reportColumns().map((c) => c.label), statuses: all.procStatus || [], context });
+  }
   const extras = skillsMd.promptExtras(config, now); // rules, words and examples from skills/ai-skills.md
   const labels = reportColumns().map((c) => c.label).join(', ');
   return [
@@ -836,8 +844,8 @@ async function askOllama(question, all, now, context = '') {
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        model: ai.model, stream: false, format: AI_FORM, keep_alive: '30m',
-        options: { temperature: 0, num_ctx: skillsMd.promptExtras(config, now).count ? 4096 : 3072, num_predict: 450 }, // a longer prompt (skills file) needs a bigger memory
+        model: ai.model, stream: false, format: ai.trained ? require('./training/prompt').FORM_SCHEMA : AI_FORM, keep_alive: '30m',
+        options: { temperature: 0, num_ctx: ai.trained || skillsMd.promptExtras(config, now).count ? 4096 : 3072, num_predict: 450 }, // a longer prompt (skills file) needs a bigger memory
         messages: [{ role: 'system', content: aiPrompt(all, now, context) }, { role: 'user', content: question }],
       }),
     });
@@ -863,7 +871,8 @@ function cleanForm(form) {
   return {
     columns: list(form.columns), allColumns: form.all_columns === true,
     customers: list(form.customers), managers: list(form.managers), jobCodes: list(form.job_codes),
-    years: list(form.years), statuses: list(form.statuses),
+    years: list(form.years).filter((y) => /^20\d{2}(\s*[-\u2013/]\s*(20)?\d{2})?$/.test(y)), // v51: drops garbage such as "]," from the model
+    statuses: list(form.statuses),
     amountColumn: column, amountMin: column ? num(form.amount_min) : 0, amountMax: column ? num(form.amount_max) : 0,
     dueFrom: validDay(form.due_from), dueTo: validDay(form.due_to),
     sortBy: String(form.sort_by || '').replace(/[^a-zA-Z .\-]/g, '').trim().slice(0, 30), sortDesc: form.sort_desc !== false,
@@ -929,7 +938,8 @@ function cleanPrevious(previous) {
   const ps = previous.sort && typeof previous.sort === 'object' ? previous.sort : null;
   const sort = ps && (ps.column === '__count' || known.some((k) => k.column === ps.column)) ? { column: ps.column, dir: ps.dir === 'asc' ? 'asc' : 'desc' } : null;
   const limit = Number.isFinite(Number(previous.limit)) && Number(previous.limit) > 0 ? Math.min(Math.round(Number(previous.limit)), 5000) : 0;
-  return { columns, filters, group, sort, limit };
+  const ranks = [...new Set((Array.isArray(previous.ranks) ? previous.ranks : Array.isArray(previous.sort && previous.sort.ranks) ? previous.sort.ranks : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= limit))].sort((a, b) => a - b); // v52: "second / third highest" stays after a follow-up
+  return { columns, filters, group, sort, limit, ranks };
 }
 
 function amountParts(f) {
@@ -1061,6 +1071,7 @@ function followUp(text, all, now, prev) {
   // sort, top N, group, answers, and taking them away again ("top 3", "sort by billed", "per customer", "remove the grouping")
   let sort = prev.sort || null;
   let limit = prev.limit || 0;
+  let ranks = prev.ranks || [];
   let group = prev.group || '';
   let answer = null;
   let newGroup = false;
@@ -1068,6 +1079,7 @@ function followUp(text, all, now, prev) {
   if (isSkillFound(sk)) {
     understood = true;
     head = sk.text;
+    if (sk.sort || sk.limit || sk.group || sk.clear.includes('sort')) ranks = []; // a new sort / top N / grouping ends "only rank N"
     if (sk.clear.includes('group') && group) { group = ''; changes.push('grouping removed'); }
     if (sk.clear.includes('sort')) { sort = null; limit = 0; changes.push('sorting and limit removed'); }
     if (sk.group) { newGroup = sk.group !== group; group = sk.group; changes.push(`grouped by ${labelOfColumn(group)}`); }
@@ -1142,7 +1154,7 @@ function followUp(text, all, now, prev) {
   if (group && !columns.some((c) => c.type === 'money') && sort && sort.column !== '__count') sort = { column: '__count', dir: sort.dir };
   const notes = [...new Set([...(plan ? plan.notes : []).filter((n) => n !== NOTHING_FOUND && !/^No columns were named/.test(n)),
     changes.length ? `Follow-up on the report above: ${changes.join('; ').replace(/\.*$/, '')}.` : 'That is already the case in the report above.'])];
-  return { changed: true, plan: { empty: false, columns, defaulted: false, filters, summary: describe(columns, filters, { sort, limit, group }), notes, via: 'follow', followUp: true, sort, limit, group, answer } };
+  return { changed: true, plan: { empty: false, columns, defaulted: false, filters, summary: describe(columns, filters, { sort, limit, group }), notes, via: 'follow', followUp: true, sort, limit, group, answer, ranks: ranks.length ? ranks : undefined } };
 }
 
 // The local AI, for a question the quick reader could not read. Returns { ok: true, plan } or { ok: false, note, soft? }.
@@ -1188,7 +1200,7 @@ async function reportPlanSmartCore(question, all, now = new Date(), previous = n
   }
   if (prev && followMode(text) === 'follow') {
     const result = followUp(text, all, now, prev);
-    if (result.changed && !ai.always) return result.plan;
+    if (result.changed) return result.plan; // v52: a follow-up the quick reader understood is always answered by it (the AI is only for new questions and for follow-ups the reader could not read)
     if (!ai.enabled) return { empty: true, columns: [], defaulted: false, filters: prev.filters, summary: '', notes: [FOLLOW_HELP], via: 'follow' };
     const viaAi = await planByAi(text, all, now, describe(prev.columns, prev.filters, prev));
     if (viaAi.ok) return { ...viaAi.plan, followUp: true };

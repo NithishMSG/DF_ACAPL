@@ -1,0 +1,28 @@
+{
+ "columns": [
+  "Job_Code_No",
+  "Project Manager",
+  "Customer Name",
+  "Job_Code_Desc",
+  "Segment",
+  "Order Amt.",
+  "Billed Amt.",
+  "Un-Billed Amt.",
+  "End User",
+  "Division",
+  "Job-Code Type",
+  "Order No.",
+  "Order Date",
+  "Expired Amt.",
+  "Due Date",
+  "Sales Exec.",
+  "Planning Remarks",
+  "Procurement Status"
+ ],
+ "statuses": [
+  "Not set",
+  "Completed",
+  "ORDER CANCELLED",
+  "In progress"
+ ]
+}

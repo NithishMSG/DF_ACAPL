@@ -66,11 +66,24 @@ rule(/\b(?:largets|largst|lagest|largset)\b/g, 'largest');
 rule(/\b(?:order[\s-]?valu[es]*|orderamount|order[\s-]?amt|ordervalue)\b/g, 'order value');
 rule(/\b(?:no|nos)\.?\s+of\b/g, 'number of');
 rule(/\b(manager|incharge|customer|segment)\s+names?\b/g, (m, w) => w);
-// ---- nth highest / lowest: the page cannot skip rows, so the first N are listed with the Nth last ----
-const ORD = { second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4, fifth: 5, '5th': 5 };
-rule(/\b(?:the\s+)?(second|third|fourth|fifth|2nd|3rd|4th|5th)\s+(highest|largest|biggest|greatest|top|maximum|max|lowest|smallest|least|minimum|min)(?:\s+(?:order\s+|project\s+|po\s+)?(?:value|amount|amt))?(?:\s+(?:project|po|order)s?)?\b/g,
-  (m, nth, dir) => (/^(?:lowest|smallest|least|minimum|min)$/.test(dir) ? `bottom ${ORD[nth]} sorted by value lowest first` : `top ${ORD[nth]} sorted by value highest first`),
-  (m, nth, dir) => `The ${nth} ${dir} cannot be picked out alone here, so the first ${ORD[nth]} are listed (the ${nth} one is the last row).`);
+// ---- nth highest / lowest (v52): "second highest value", "3rd lowest billed", "the second largest one" ----
+// The reader sees "top N sorted by ..." and the report then keeps ONLY the Nth row (see the nth part in install() below and in server.js).
+const ORD = { first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4, fifth: 5, '5th': 5, sixth: 6, '6th': 6, seventh: 7, '7th': 7, eighth: 8, '8th': 8, ninth: 9, '9th': 9, tenth: 10, '10th': 10 };
+const ORDW = '(?:first|1st|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|2nd|3rd|4th|5th|6th|7th|8th|9th|10th)';
+const DIRW = '(?:highest|largest|biggest|greatest|top|maximum|max|lowest|smallest|least|minimum|min)';
+const NTH_RE = new RegExp(`\\b(?:the\\s+)?(${ORDW}(?:\\s*(?:,|and|or|&|plus)\\s*(?:the\\s+)?${ORDW})*)\\s+(${DIRW})(?:\\s+(?:in|by|of|on|for))?(?:\\s+(?:the\\s+)?(?:order\\s+|project\\s+|po\\s+|total\\s+)*(value|amount|amt|cost|price|billed|unbilled)s?(?:\\s+(?:amount|amt|value)s?)?)?(?:\\s+(?:project|po|order|one)s?)?\\b`, 'g');
+// "second largest and third largest" / "second largest or third largest" -> "second and third largest"
+// a slip in the word after the rank ("second hisghest", "third larget") is repaired when it is close to a real one
+const DIR_WORDS = ['highest', 'largest', 'biggest', 'greatest', 'lowest', 'smallest', 'maximum', 'minimum'];
+const fixDirTypos = (t) => t.replace(new RegExp(`\\b(${ORDW}(?:\\s*(?:,|and|or|&|plus)\\s*(?:the\\s+)?${ORDW})*)\\s+([a-z]{5,9})\\b`, 'g'),
+  (m, ords, w) => { if (DIR_WORDS.includes(w)) return m; const hit = DIR_WORDS.find((d) => near(w, d, 2)); return hit ? `${ords} ${hit}` : m; });
+const joinRanks = (t0) => { let out = fixDirTypos(t0); for (let i = 0; i < 4; i++) out = out.replace(new RegExp(`\\b(${ORDW})\\s+(${DIRW})(?:\\s+(?:order\\s+|project\\s+|po\\s+)?(?:value|amount|amt))?\\s*(?:,|and|or|&|plus)\\s*(?:the\\s+)?(${ORDW})\\s+\\2\\b`, 'g'), '$1 and $3 $2'); return out; };
+const ranksOf = (list) => [...new Set((list.match(new RegExp(ORDW, 'g')) || []).map((w) => ORD[w]))].sort((x, y) => x - y);
+const nthWord = (col) => (/^(?:billed|unbilled)$/.test(col || '') ? col : 'value');
+let nthSeen = null; // what the last humanize() found: { ranks, lowest }
+rule(NTH_RE,
+  (m, ords, dir, col) => { const r = ranksOf(ords); const top = r[r.length - 1]; nthSeen = { ranks: r, lowest: /^(?:lowest|smallest|least|minimum|min)$/.test(dir) }; return /^(?:lowest|smallest|least|minimum|min)$/.test(dir) ? `bottom ${top} sorted by ${nthWord(col)} lowest first` : `top ${top} sorted by ${nthWord(col)} highest first`; },
+  (m, ords, dir, col) => `Only the ${ords.replace(/\s+/g, ' ')} ${dir} ${nthWord(col)} ${ranksOf(ords).length > 1 ? 'are' : 'is'} shown (the first ${ranksOf(ords).slice(-1)[0]} are read, the others are left out).`);
 // ---- "get me the highest order value" on its own = the single highest project ----
 rule(/^\s*(?:show\s+)?(?:the\s+)?(highest|largest|biggest|maximum|max|greatest|lowest|smallest|minimum|min)\s+(?:order\s+)?(?:value|amount|amt)s?\s*$/g, (m, w) => `which project has the ${w} value`);
 // ---- "list of managers and number of projects they are responsible for" = count per manager ----
@@ -265,6 +278,8 @@ function humanize(raw, { now = new Date() } = {}) {
   if (settings().hinglish) t = hinglish(t, notes);
   t = ' ' + frames(t) + ' ';
   t = periodEnds(t, now, notes);
+  t = joinRanks(t);
+  nthSeen = null;
   RULES.forEach(({ re, to, note }) => {
     t = t.replace(re, (...args) => {
       const m = args[0];
@@ -272,12 +287,18 @@ function humanize(raw, { now = new Date() } = {}) {
       return ' ' + (typeof to === 'function' ? to(...args) : String(to).replace(/\$(\d)/g, (x, n) => args[Number(n)] || '')) + ' ';
     });
   });
+  const nthFound = nthSeen;
+  if (nthFound) { // "top 3 sorted by value highest first" goes to the END, so column words after it are not read as a grouping ("... first incharge")
+    const mv = /\b(?:top|bottom)\s+\d+\s+sorted\s+by\s+\w+\s+(?:highest|lowest)\s+first\b/.exec(t);
+    if (mv) t = ((t.slice(0, mv.index) + ' ' + t.slice(mv.index + mv[0].length)).replace(/\balone\b/g, ' ').replace(/\s+/g, ' ').trim() + ' ' + mv[0]).trim();
+  }
   t = t.replace(/zzkeep(\d+)zz/g, (m, i) => kept[Number(i)]);
   t = t.replace(/\b(show)(\s+show)+\b/g, 'show').replace(/\s+/g, ' ').replace(/\s+([?!.,])/g, '$1').trim();
   t = t.replace(/^[\s,.!;:?-]+|[\s,;:-]+$/g, '').trim();
   if (!t) return { text: '', changed: true, notes, reply: HELP };
   const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return { text: t, changed: plain(t) !== plain(original), notes: [...new Set(notes)], reply: '' };
+  const nth = nthFound;
+  return { text: t, changed: plain(t) !== plain(original), notes: [...new Set(notes)], reply: '', nth };
 }
 
 // =====================================================================================
@@ -408,9 +429,20 @@ function install(ask, internals = {}) {
     const h = humanize(raw, { now });
     if (h.reply) return replyPlan(h.reply);
     const text = h.text.slice(0, 500);
-    const plan = await original.call(this, text, all, now, previous, fresh);
+    // "the second highest ..." is a new question unless it clearly continues the report on screen ("now the second highest", "of those")
+    const continues = /^\s*(?:and|also|now|then|only|same|add|append|no)\b|\b(?:of|among|from|in)\s+(?:those|these|them|the\s+(?:above|same|report))\b|\bto\s+(?:it|the\s+(?:previous|same|above)\s+\w+)\b|^\s*(?:what|how)\s+about\b|\b(?:too|as\s+well)\b/.test(normalize(raw));
+    const plan = await original.call(this, text, all, now, previous, fresh || Boolean(h.nth && !continues));
     if (!plan || plan.reset) return plan;
-    const notes = [...(h.notes || []), ...(plan.notes || [])];
+    if (h.nth && !plan.empty && !plan.group) { // "second largest", then "add the third largest too": the ranks are collected, only those rows are shown
+      const add = continues && /\b(?:add|append|also|plus|include|too|as\s+well|together)\b/.test(normalize(raw));
+      const oldRanks = previous && (Array.isArray(previous.ranks) ? previous.ranks : previous.sort && Array.isArray(previous.sort.ranks) ? previous.sort.ranks : null);
+      const before = add && oldRanks ? oldRanks.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 500) : [];
+      plan.ranks = [...new Set([...before, ...h.nth.ranks])].sort((a, b) => a - b);
+      plan.limit = plan.ranks[plan.ranks.length - 1];
+      if (!plan.sort) plan.sort = { column: '', dir: h.nth.lowest ? 'asc' : 'desc' };
+    }
+    const notes = [...(h.notes || []), ...(plan.notes || [])].filter((n) => !(plan.ranks && plan.ranks.length > 1 && /^Only the .* (?:is|are) shown/.test(n)));
+    if (plan.ranks && plan.ranks.length > 1) notes.push(`Only the projects ranked ${plan.ranks.join(', ')} are shown.`);
     let result = { ...plan, notes };
 
     // words that were not used -> a note, and (when enough is unclear) a second reading by the local AI

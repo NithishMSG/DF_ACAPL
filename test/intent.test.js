@@ -312,16 +312,56 @@ test('v44: "highest order value" alone gives the single project and an answer', 
   assert.equal(p.answer.kind, 'max');
   assert.ok(!hasNote(p, /did not use/));
 });
-test('v44: second / third highest and lowest list the first N with a note', async () => {
+test('v44: second / third highest and lowest read the first N and keep only the wanted rank (v52)', async () => {
   let p = await plan('get me the secound largest project');
   assert.equal(p.limit, 2); assert.equal(p.sort.dir, 'desc');
-  assert.ok(hasNote(p, /last row/));
+  assert.deepEqual(p.ranks, [2]);
+  assert.ok(hasNote(p, /Only the second largest value is shown/));
   p = await plan('second largest ordervalue');
   assert.equal(p.limit, 2); assert.equal(p.sort.dir, 'desc');
   p = await plan('third smallest project');
   assert.equal(p.limit, 3); assert.equal(p.sort.dir, 'asc');
+  assert.deepEqual(p.ranks, [3]);
   p = await plan('now get me the secound highest');
   assert.equal(p.limit, 2); assert.equal(p.group || '', '');
+});
+test('v52: several ranks in one question, with typos', async () => {
+  for (const q of ['get me the second largest and third largest order value', 'get me the second largest or third largest order value', 'get me the second and third hisghest values incharge and customer alone']) {
+    const p = await plan(q);
+    assert.deepEqual(p.ranks, [2, 3], q);
+    assert.equal(p.limit, 3, q);
+    assert.equal(p.sort.dir, 'desc', q);
+    assert.equal(list(p.filters.customer).length, 0, q);
+    assert.ok(hasNote(p, /Only the projects ranked 2, 3 are shown|Only the second and third/), q);
+  }
+  const low = await plan('second and third lowest order value');
+  assert.deepEqual(low.ranks, [2, 3]);
+  assert.equal(low.sort.dir, 'asc');
+});
+test('v52: "add the first highest too" adds a rank to the ranks on screen; "what about the third highest" keeps the columns', async () => {
+  const first = await plan('customer and value, the second and third highest');
+  assert.deepEqual(first.ranks, [2, 3]);
+  const previous = { columns: labels(first), filters: first.filters, sort: first.sort, limit: first.limit, group: first.group };
+  const more = await plan('now add the first highest too', { ...previous, sort: { ...first.sort, ranks: [2, 3] } });
+  assert.deepEqual(more.ranks, [1, 2, 3]);
+  assert.equal(more.limit, 3);
+  const single = await plan('customer and value of the third highest');
+  const next = await plan('what about the second highest', { columns: labels(single), filters: single.filters, sort: single.sort, limit: single.limit, group: single.group });
+  assert.equal(next.followUp, true);
+  assert.deepEqual(labels(next), labels(single));
+  assert.deepEqual(next.ranks, [2]);
+});
+test('v52: a follow-up that is not about ranks keeps the ranks; a new sort or top N ends them', async () => {
+  const first = await plan('customer and value, the second and third highest');
+  const previous = { columns: labels(first), filters: first.filters, sort: { ...first.sort, ranks: first.ranks }, limit: first.limit, group: first.group };
+  const keep = await plan('add billed', previous);
+  assert.deepEqual(keep.ranks, [2, 3]);
+  const ended = await plan('top 5 by value', previous);
+  assert.ok(!ended.ranks || ended.ranks.length === 0);
+});
+test('v52: "job code" is the Job_Code_No column', async () => {
+  const p = await plan('job code, customer and value of jsw');
+  assert.deepEqual(labels(p).slice(0, 3), ['Job_Code_No', 'Customer Name', 'Order Amt.']);
 });
 test('v44: "managers and no of projects they are responsible for" counts per manager', async () => {
   const p = await plan('get me the list of managers and no of projects they are responsible for');

@@ -32,7 +32,7 @@ function Billing({ settings, record }) {
   );
 }
 
-export default function Details({ settings, row, onClose, onEdit }) {
+export default function Details({ settings, row, onClose, onEdit, canEdit }) {
   const [records, setRecords] = useState(null);
   const [problem, setProblem] = useState('');
   const [downloadError, setDownloadError] = useState('');
@@ -57,7 +57,7 @@ export default function Details({ settings, row, onClose, onEdit }) {
       <div className="details-head">
         <h2 id="details-title">{ref || 'PO Details'}</h2>
         <div className="details-tools">
-          <button id="details-edit" className="btn details-edit" type="button" onClick={() => onEdit({ year, ref })}>Edit</button>
+          {canEdit && <button id="details-edit" className="btn details-edit" type="button" onClick={() => onEdit({ year, ref })}>Edit</button>}
           <button id="details-close" type="button" aria-label="Close details" onClick={onClose}>&times;</button>
         </div>
       </div>

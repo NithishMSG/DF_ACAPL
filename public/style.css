@@ -1888,7 +1888,8 @@ main.view-charts .panel-status { container-type: inline-size; }
 /* brand: icon tile, app name, company line */
 .sticky-top .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .sticky-top .logo {
-  height: 42px; width: 42px; max-width: none; padding: 0; background: transparent; border-radius: 11px; flex: none;
+  height: 44px; width: 44px; max-width: none; padding: 0; background: transparent; border-radius: 12px; flex: none; /* 44 px = whole device pixels at 100, 125, 150, 175 and 200 % scaling (42 px gave half pixels = blur) */
+  image-rendering: auto;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.20), 0 2px 8px rgba(0, 0, 0, 0.40);
 }
 .sticky-top .brand-text { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
@@ -1941,3 +1942,88 @@ main.view-charts .panel-status { container-type: inline-size; }
   .sticky-top .tab-icon { display: none; }
   .sticky-top #clock-date { display: none; }
 }
+
+/* =====================================================================================================================
+   v51: ORIGINAL Adarsha logo in the header, company name removed. ("Adarsha Insight" stays.)
+   logo.png is the original wordmark; the white box keeps its navy letters readable on the dark bar.
+   ===================================================================================================================== */
+.sticky-top .brand-text .company { display: none; }
+.sticky-top .brand .logo {
+  content: url('logo.png');
+  box-sizing: border-box; width: 160px; height: 48px; padding: 4px 10px; object-fit: contain;
+  background: #ffffff; border-radius: 10px;
+}
+@media (max-width: 520px) {
+  .sticky-top .brand .logo { width: 120px; height: 38px; padding: 3px 7px; }
+}
+
+/* v52: the header title reads only "Insight" (the logo beside it already says Adarsha) */
+.sticky-top .brand-text .page-title { font-size: 0 !important; }
+.sticky-top .brand-text .page-title::after {
+  content: 'Insight'; display: inline; position: static; width: auto; height: auto; margin: 0; background: none;
+  font-size: 21px; font-weight: 700;
+}
+
+/* v53: light header */
+.sticky-top { background: #f4f7fd !important; }
+.sticky-top .top { background: linear-gradient(100deg, #ffffff 0%, #f4f7fd 55%, #e8eefb 100%) !important; box-shadow: 0 3px 12px rgba(30, 41, 80, 0.12) !important; }
+.sticky-top .brand .logo { box-shadow: none; }
+.sticky-top .brand-text .page-title { color: #232e6c !important; }
+.sticky-top .tabs .tab { color: #44527a !important; }
+.sticky-top .tabs .tab:hover { background: rgba(35, 46, 108, 0.07) !important; color: #232e6c !important; }
+.sticky-top .tabs .tab.active { background: rgba(35, 46, 108, 0.10) !important; color: #232e6c !important; }
+.sticky-top .tabs .tab.active .tab-icon { stroke: #ee7d12; }
+.sticky-top .top-right { border-left-color: rgba(35, 46, 108, 0.18); color: #232e6c !important; }
+.sticky-top #clock-date { color: #5a6788 !important; }
+.sticky-top #clock-time { color: #232e6c !important; }
+
+/* v54: "Insight" drawn in Alegreya Sans Medium (close to the logo lettering), on the same baseline as "Adarsha".
+   It is a small picture of the letters, so it needs no font file and no internet. */
+.sticky-top .brand-text .page-title { line-height: 0 !important; }
+.sticky-top .brand-text .page-title::after { content: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2293%22%20height%3D%2248%22%20viewBox%3D%220%200%2093%2048%22%20fill%3D%22%23232e6c%22%3E%3Cpath%20transform%3D%22translate%280.00%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M186%20202%20191%200H86L93%20193L86%20642H192Z%22/%3E%3Cpath%20transform%3D%22translate%289.21%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M360%20303Q361%20341%20342.5%20362.5Q324%20384%20289%20384Q231%20384%20169%20324L168%20202L174%200H72L78%20193L73%20454L170%20463L169%20396H176Q235%20448%20299%20467Q376%20467%20415.5%20432.0Q455%20397%20454%20332L451%20202L456%200H353Z%22/%3E%3Cpath%20transform%3D%22translate%2826.40%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M327%20446%20313%20366%20300%20363Q248%20398%20198%20398Q168%20398%20150.5%20382.0Q133%20366%20133%20343Q133%20318%20153.5%20303.0Q174%20288%20217%20270Q256%20253%20280.5%20238.0Q305%20223%20322.5%20198.0Q340%20173%20340%20136Q340%2098%20320.0%2064.5Q300%2031%20261.0%2011.0Q222%20-9%20167%20-9Q98%20-9%2027%2022L39%20107L50%20114Q79%2089%20114.0%2074.5Q149%2060%20178%2060Q210%2060%20229.5%2077.5Q249%2095%20249%20119Q249%20144%20229.0%20158.5Q209%20173%20166%20193Q127%20210%20102.0%20225.0Q77%20240%2059.5%20266.0Q42%20292%2042%20330Q42%20391%2087.0%20430.0Q132%20469%20210%20469Q270%20469%20327%20446Z%22/%3E%3Cpath%20transform%3D%22translate%2838.81%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M78%20193%2075%20454%20175%20463%20171%20202%20174%200H74ZM179%20621Q179%20594%20164.0%20578.0Q149%20562%20123%20562Q97%20562%2082.5%20577.0Q68%20592%2068%20618Q68%20644%2083.5%20660.0Q99%20676%20126%20676Q151%20676%20165.0%20661.5Q179%20647%20179%20621Z%22/%3E%3Cpath%20transform%3D%22translate%2847.06%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M409%20393%20407%20389Q426%20357%20426%20312Q426%20238%20375.0%20194.5Q324%20151%20237%20151Q205%20151%20176%20157Q164%20147%20159.5%20139.5Q155%20132%20155%20124Q155%20104%20180.5%2096.0Q206%2088%20261%2080Q318%2073%20356.0%2063.0Q394%2053%20421.5%2029.0Q449%205%20449%20-37Q449%20-81%20420.0%20-117.0Q391%20-153%20340.5%20-173.5Q290%20-194%20228%20-194Q144%20-194%2097.5%20-157.0Q51%20-120%2051%20-60Q66%20-36%2087.0%20-17.0Q108%202%20137%2021V26Q102%2038%2083.0%2057.5Q64%2077%2064%20110Q90%20147%20128%20171V176Q94%20195%2076.5%20227.5Q59%20260%2059%20304Q59%20380%20109.5%20423.5Q160%20467%20246%20467Q298%20467%20338%20450Q412%20462%20486%20485L495%20479V412Q467%20403%20409%20393ZM336%20312Q336%20355%20313.0%20378.0Q290%20401%20245%20401Q198%20401%20173.5%20377.5Q149%20354%20149%20309Q149%20264%20172.5%20240.0Q196%20216%20241%20216Q287%20216%20311.5%20241.0Q336%20266%20336%20312ZM233%208Q211%2010%20202%2012Q170%20-8%20154.0%20-27.0Q138%20-46%20138%20-66Q138%20-93%20164.5%20-110.5Q191%20-128%20240%20-128Q293%20-128%20327.0%20-108.0Q361%20-88%20361%20-56Q361%20-34%20344.0%20-22.0Q327%20-10%20303.0%20-4.5Q279%201%20233%208Z%22/%3E%3Cpath%20transform%3D%22translate%2863.29%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M364%20303Q365%20341%20346.5%20362.5Q328%20384%20293%20384Q236%20384%20173%20324L171%20203L178%200H76L83%20194L77%20694L179%20702L174%20396H180Q239%20448%20303%20467Q380%20467%20419.5%20432.0Q459%20397%20458%20332L456%20202L460%200H358Z%22/%3E%3Cpath%20transform%3D%22translate%2880.62%2036%29%20scale%280.03300%20-0.03300%29%22%20d%3D%22M304%2095%20314%2088%20304%2024Q249%20-2%20202%20-6Q140%204%20112.0%2035.5Q84%2067%2084%20127L88%20199L87%20394H24L20%20400L25%20459H86V532L176%20566L185%20558L183%20459H311L315%20452L310%20394H181L176%20143Q175%20106%20188.5%2091.5Q202%2077%20234%2077Q267%2077%20304%2095Z%22/%3E%3C/svg%3E"); display: block; }
+
+/* =====================================================================================================================
+   v57: LOGIN button at the right end of the header (date and time stay beside it) and the small box that drops down from it.
+   Light header colours of v53. The box has the Entry-tab rules inside: reading and Excel need no login.
+   ===================================================================================================================== */
+.sticky-top .top-end { display: flex; align-items: center; gap: 16px; justify-self: end; }
+.login-wrap { position: relative; }
+.login-btn {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 220px; padding: 8px 15px; border: 1px solid #232e6c; border-radius: 9px;
+  background: #232e6c; color: #ffffff; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.login-btn:hover { background: #2f3d8a; border-color: #2f3d8a; }
+.login-btn:focus-visible { outline: 2px solid #ee7d12; outline-offset: 2px; }
+.login-btn.signed-in { background: rgba(35, 46, 108, 0.08); color: #232e6c; }
+.login-btn.signed-in:hover { background: rgba(35, 46, 108, 0.16); border-color: #232e6c; }
+.login-btn .login-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.login-btn.signed-in .login-icon { stroke: #ee7d12; }
+.login-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-pop {
+  position: absolute; right: 0; top: calc(100% + 12px); z-index: 60; box-sizing: border-box; width: 300px; max-width: calc(100vw - 24px);
+  padding: 16px 18px 18px; background: #ffffff; color: #1e293b; text-align: left;
+  border: 1px solid rgba(35, 46, 108, 0.18); border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+}
+.login-pop h3 { margin: 0 0 4px; font-size: 17px; color: #232e6c; }
+.login-hint { margin: 0 0 10px; font-size: 12.5px; line-height: 1.4; color: #5a6788; }
+.login-msg { margin: 0 0 8px; min-height: 0; font-size: 13px; line-height: 1.35; color: #475569; }
+.login-msg:empty { display: none; }
+.login-msg.error { color: #b91c1c; font-weight: 600; }
+.login-field { display: block; margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: #44527a; }
+.login-field input {
+  display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
+  background: #ffffff; color: #0f172a; font: inherit; font-size: 14px; font-weight: 400;
+}
+.login-field input:focus { outline: 2px solid #2563eb; outline-offset: 0; border-color: #2563eb; }
+.login-field input:disabled { background: #f1f5f9; color: #94a3b8; }
+.login-go { width: 100%; margin-top: 4px; }
+.login-me { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.login-me strong { font-size: 16px; color: #232e6c; word-break: break-word; }
+.login-role { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #e2e8f0; color: #334155; }
+.login-role.full { background: #dcfce7; color: #166534; }
+@media (max-width: 1060px) { .sticky-top .top-end { grid-column: 2; grid-row: 1; } }
+@media (max-width: 800px) { .sticky-top .top-end { gap: 10px; } }
+@media (max-width: 520px) { .login-label { display: none; } .login-btn { padding: 8px 10px; } }
+/* the older header rule clipped everything that sticks out of the bar; the Login box must be able to drop below it */
+.sticky-top .top { overflow: visible !important; }

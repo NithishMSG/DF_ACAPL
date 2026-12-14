@@ -2,7 +2,7 @@
 // Projects by Segment (bars), Project Managers (stacked bars) and Top Customers (bars).
 // Click a bar or a slice to filter the whole page by it; click it again to remove the filter.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { titleCase, tidyStatus, plain, inr, shortInr } from './util';
+import { titleCase, tidyStatus, plain, inr, shortInr, formatValue } from './util';
 import * as kit from './chartkit';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -160,6 +160,7 @@ function HBar({ items, fill, money, marks, onPick, aria, pad }) {
 // Names are written straight under the bars (long ones are cut and wrapped, the tooltip has the whole name).
 // With very many segments the box scrolls sideways instead of squeezing the bars.
 const COL_W = 62; // pixels per bar slot
+const BIG_BAR = 100; // the widest a clicked bar becomes (other bars: 46)
 function wrapName(text, max = 10) {
   const words = titleCase(text).split(' ').map((w) => (w.length > max ? w.slice(0, max - 1) + '\u2026' : w));
   const lines = [];
@@ -185,8 +186,14 @@ const colValueLabels = {
     ctx.restore();
   },
 };
-function VBar({ items, color, money, marks, aria }) {
+// slideFrom (a screen position) makes a bar shown alone slide from there to its new place while it grows bigger;
+// onArrived is called when it gets there. max is the scale of the full chart, so the bar starts at the height it had.
+function VBar({ items, color, money, marks, onPick, hint, total, max, slideFrom, onArrived, aria }) {
+  const box = useRef(null);
+  const big = useRef(false); // true once the bar shown alone has started to grow
   const canvas = useRef(null);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
   const chart = useRef(null);
   const lastItems = useRef(null);
 
@@ -199,12 +206,15 @@ function VBar({ items, color, money, marks, aria }) {
       options: {
         responsive: true, maintainAspectRatio: false, layout: { padding: { top: 24, right: 6 } },
         interaction: { mode: 'index', axis: 'x', intersect: false },
-        animation: kit.reduceMotion() ? false : { duration: 800, easing: 'easeOutCubic', delay: (c) => (c.type === 'data' && c.mode === 'default' ? c.dataIndex * 40 : 0) },
+        animation: kit.reduceMotion() || slideFrom != null ? false : { duration: 800, easing: 'easeOutCubic', delay: (c) => (c.type === 'data' && c.mode === 'default' ? c.dataIndex * 40 : 0) },
+        onHover: (e, els) => { if (e.native) e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+        onClick: (e, els) => { if (els.length && pickRef.current) pickRef.current(chart.current.$names[els[0].index], canvas.current.getBoundingClientRect().left + els[0].element.x); },
         plugins: {
           legend: { display: false },
           tooltip: { ...kit.TOOLTIP, displayColors: false, callbacks: {
             title: (its) => titleCase(its[0].chart.$names[its[0].dataIndex]),
             label: (it) => { const t = it.chart.$total; return ` ${it.chart.$long(it.parsed.y)} (${pct(it.parsed.y, t)})`; },
+            footer: (its) => its[0].chart.$hint,
           } },
         },
         scales: {
@@ -237,9 +247,12 @@ function VBar({ items, color, money, marks, aria }) {
     c.$fmt = money ? rupee : (n) => String(n);
     c.$long = money ? (n) => '\u20b9 ' + inr(n) : (n) => plural(n, 'project');
     c.$names = items.map((x) => x.label);
+    c.$hint = hint;
+    c.$total = total ?? c.$total; // one bar alone still shows its share of all segments
+    c.options.scales.y.suggestedMax = big.current ? undefined : max;
     c.data.labels = items.map((x) => titleCase(x.label)); // the axis wraps them (see the tick callback)
     Object.assign(c.data.datasets[0], {
-      data: items.map((x) => x.v), borderColor: '#0f172a',
+      data: items.map((x) => x.v), borderColor: '#0f172a', maxBarThickness: big.current ? BIG_BAR : 46,
       backgroundColor: (ctx) => { // a soft top-to-bottom gradient of the bar colour
         const a = ctx.chart.chartArea;
         if (!a) return color;
@@ -253,8 +266,29 @@ function VBar({ items, color, money, marks, aria }) {
     c.update(fresh && !kit.reduceMotion() ? undefined : 'none');
   });
 
+  // Runs once, after the effects above have drawn the chart.
+  useEffect(() => {
+    if (slideFrom == null) return undefined;
+    const c = chart.current;
+    const bar = c.getDatasetMeta(0).data[0];
+    const still = kit.reduceMotion() || !bar || !box.current.animate;
+    const grow = () => { // full height and wider
+      big.current = true;
+      c.options.animation = still ? false : { duration: 600, easing: 'easeInOutQuad' };
+      c.options.scales.y.suggestedMax = undefined;
+      c.data.datasets[0].maxBarThickness = BIG_BAR;
+      c.update();
+    };
+    if (still) { grow(); onArrived(); return undefined; }
+    const dx = slideFrom - (canvas.current.getBoundingClientRect().left + bar.x);
+    const slide = box.current.animate([{ transform: `translateX(${dx}px)` }, { transform: 'translateX(0)' }], { duration: 600, easing: 'ease-in-out', fill: 'backwards' });
+    slide.onfinish = onArrived;
+    grow();
+    return () => { slide.onfinish = null; slide.cancel(); };
+  }, []);
+
   return (
-    <div className="cx-vscroll">
+    <div className="cx-vscroll" ref={box}>
       <div style={{ position: 'relative', height: '100%', minWidth: items.length * COL_W + 56 }}>
         <canvas ref={canvas} role="img" aria-label={aria} />
       </div>
@@ -287,6 +321,19 @@ function monthlyItems(data, settings) {
 const fyOf = (y, m) => (m >= 4 ? y : y - 1); // m = 1..12
 const fyLabel = (fy) => `${fy}-${String((fy + 1) % 100).padStart(2, '0')}`;
 const FY_MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2]; // positions in MONTHS: April first, March last
+// The Year filter on the left writes a financial year as '2025-26'; the chart works with its first year (2025). Anything else gives null.
+const fyFromText = (text) => { const m = /^(\d{4})-(\d{2})$/.exec(String(text ?? '').trim()); return m && (Number(m[1]) + 1) % 100 === Number(m[2]) ? Number(m[1]) : null; };
+
+// Which financial year the line chart shows, in this order:
+//  1. the year picked in the chart's own Year list (only while the Year filter on the left has not changed since),
+//  2. the year(s) ticked in the Year filter on the left that have data here (the current one if it is among them, else the newest),
+//  3. the current financial year, 4. the newest year that has data.
+export function chartYear({ years, picked, filterYears, thisFy }) {
+  if (picked !== null && years.includes(picked)) return picked;
+  const wanted = filterYears.filter((y) => years.includes(y));
+  if (wanted.length) return wanted.includes(thisFy) ? thisFy : Math.max(...wanted);
+  return years.includes(thisFy) ? thisFy : years[0] ?? thisFy;
+}
 
 function MonthlyChart({ n, value, mode, year }) {
   const canvas = useRef(null);
@@ -359,8 +406,10 @@ function MonthlyChart({ n, value, mode, year }) {
   return <canvas ref={canvas} role="img" aria-label="Projects and project value per month of the financial year" />;
 }
 
-function MonthlyPerformance({ settings, data }) {
-  const [wantedYear, setWantedYear] = useState(null);
+function MonthlyPerformance({ settings, data, filterYears }) {
+  // The pick is remembered together with the Year filter it was made under; when that filter changes, the chart follows the filter again.
+  const [pick, setPick] = useState({ year: null, key: '' });
+  const filterKey = filterYears.join(',');
   const [wantedManager, setWantedManager] = useState(''); // '' = all managers
   const [mode, setMode] = useState('line');
   const items = useMemo(() => monthlyItems(data, settings), [data, settings]);
@@ -372,7 +421,7 @@ function MonthlyPerformance({ settings, data }) {
     items.forEach((i) => { if (!seen.has(i.manager.toLowerCase())) seen.set(i.manager.toLowerCase(), i.manager); });
     return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
   }, [items]);
-  const year = years.includes(wantedYear) ? wantedYear : years.includes(thisFy) ? thisFy : years[0] ?? thisFy; // the first year of the financial year (2025 = 2025-26)
+  const year = chartYear({ years, picked: pick.key === filterKey ? pick.year : null, filterYears, thisFy }); // the first year of the financial year (2025 = 2025-26)
   const manager = managers.some(([key]) => key === wantedManager) ? wantedManager : '';
   const managerName = manager ? titleCase(managers.find(([key]) => key === manager)[1]) : 'All managers';
 
@@ -391,8 +440,8 @@ function MonthlyPerformance({ settings, data }) {
 
   const controls = (
     <>
-      <label className="mm-pick"><span>Year</span>
-        <select id="mm-year" value={year} onChange={(e) => setWantedYear(Number(e.target.value))}>
+      <label className="mm-pick" title="Financial year of the Due Date. It follows the Year filter on the left when one is ticked."><span>Year</span>
+        <select id="mm-year" value={year} onChange={(e) => setPick({ year: Number(e.target.value), key: filterKey })}>
           {years.length ? years.map((y) => <option key={y} value={y}>{fyLabel(y)}</option>) : <option value={year}>{fyLabel(year)}</option>}
         </select>
       </label>
@@ -420,20 +469,95 @@ function MonthlyPerformance({ settings, data }) {
 }
 
 // ---------- 7. PO Expiry months ----------
+// The 12 month tiles. Clicking a month shows the list of projects expiring in it instead of the tiles.
+const LIST_BOX = { position: 'relative', flex: '1 1 auto', height: '100%', minHeight: 140 };
+const LIST = { position: 'absolute', inset: 0, overflowY: 'auto', margin: 0, padding: '0 4px 0 0', listStyle: 'none', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: 6, alignContent: 'start' };
+const PAGE = 200; // cards drawn at once, so a very big segment does not slow the page
+const ITEM = { minWidth: 0, padding: '8px 10px', borderWidth: 1, borderStyle: 'solid', borderRadius: 8 };
+// Card colours of the month list: red = due date passed, blue = still ongoing (due today or later).
+const PLAIN = { background: '#ffffff', borderColor: '#e2e8f0' };
+const SHADES = {
+  expired: { label: 'Expired', box: { background: '#fee2e2', borderColor: '#fca5a5 #fca5a5 #fca5a5 #dc2626' }, text: '#b91c1c' },
+  ongoing: { label: 'Ongoing', box: { background: '#dbeafe', borderColor: '#93c5fd #93c5fd #93c5fd #2563eb' }, text: '#1d4ed8' },
+};
+// Today as YYYY-MM-DD in the PC's own time, so it compares directly with the due dates.
+const todayText = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const LINE = { display: 'flex', justifyContent: 'space-between', gap: 8 };
+const CUT = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }; // cut names get the full-text popup (hovertip.js)
+const SMALL = { fontSize: 11.5, color: '#475569' };
+
+function ProjectList({ settings, rows, label, shaded }) {
+  const [limit, setLimit] = useState(PAGE);
+  const { acaRef, customer, incharge, expiry, year } = settings.columns;
+  const today = todayText();
+  return (
+    <div style={LIST_BOX}>
+      <ul style={LIST} tabIndex={0} aria-label={label}>
+        {rows.slice(0, limit).map((r, i) => {
+          const shade = shaded ? SHADES[String(r[expiry]).slice(0, 10) < today ? 'expired' : 'ongoing'] : null;
+          return (
+          <li key={r[year] + '|' + r[acaRef] + '|' + i} style={{ ...ITEM, ...(shade ? { ...shade.box, borderWidth: '1px 1px 1px 5px' } : PLAIN) }}>
+            <div style={LINE}>
+              <strong style={{ fontSize: 13 }}>{r[acaRef]}</strong>
+              <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{'\u20b9 ' + inr(r[settings.totalColumn])}</strong>
+            </div>
+            <div style={{ ...CUT, fontSize: 12.5 }}>{titleCase(r[customer])}</div>
+            <div style={{ ...LINE, ...SMALL }}>
+              <span style={CUT}>{[titleCase(r[incharge]), titleCase(tidyStatus(r[settings.statusColumn]))].filter(Boolean).join(' \u00b7 ')}</span>
+              <span style={{ whiteSpace: 'nowrap' }}>{shade && <><strong style={{ color: shade.text }}>{shade.label}</strong> {'\u00b7'} </>}Due {formatValue(r[expiry]) || 'not set'}</span>
+            </div>
+          </li>
+          );
+        })}
+        {rows.length > limit && (
+          <li style={{ gridColumn: '1 / -1', textAlign: 'center' }}>
+            <button type="button" className="btn btn-light" onClick={() => setLimit(limit + PAGE)}>Show more ({rows.length - limit} left)</button>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+// The segment results fade in once the bar has finished sliding.
+function FadeIn({ children }) {
+  const box = useRef(null);
+  useEffect(() => { if (!kit.reduceMotion() && box.current.animate) box.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }, []);
+  return <div ref={box} style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', height: '100%' }}>{children}</div>;
+}
+
 function Months({ settings, rows }) {
   const [wanted, setWanted] = useState(null);
+  const [open, setOpen] = useState(null); // { year: '2026', month: 0..11 } while one month is shown as a list
   const perYear = {};
   rows.forEach((r) => {
     if (SKIP_STATUSES.includes(tidyStatus(r[settings.statusColumn]).toLowerCase())) return;
     const m = String(r[settings.columns.expiry] || '').match(/^(\d{4})-(\d{2})/);
     if (!m || m[2] < 1 || m[2] > 12) return;
-    (perYear[m[1]] = perYear[m[1]] || Array(12).fill(0))[Number(m[2]) - 1] += 1;
+    const months = (perYear[m[1]] = perYear[m[1]] || Array.from({ length: 12 }, () => []));
+    months[Number(m[2]) - 1].push(r); // the tiles count these lists, so a count and its list always agree
   });
   const years = Object.keys(perYear).sort().reverse();
   const now = new Date();
   const thisYear = String(now.getFullYear());
   const year = years.includes(wanted) ? wanted : years.includes(thisYear) ? thisYear : years[0] || '';
-  const counts = perYear[year] || Array(12).fill(0);
+
+  if (open) {
+    const due = (r) => String(r[settings.columns.expiry]);
+    const list = [...((perYear[open.year] || [])[open.month] || [])]
+      .sort((a, b) => due(a).localeCompare(due(b)) || String(a[settings.columns.acaRef]).localeCompare(String(b[settings.columns.acaRef])));
+    const value = list.reduce((s, r) => s + (Number(r[settings.totalColumn]) || 0), 0);
+    const back = (
+      <button type="button" className="btn btn-light" style={{ padding: '4px 10px', fontSize: 12, whiteSpace: 'nowrap' }} autoFocus onClick={() => setOpen(null)}>{'\u2190'} All months</button>
+    );
+    return (
+      <Card cls="cx-expiry" icon="calendar" tone={NAVY} title={`${MONTHS[open.month]} ${open.year}`} sub={`${plural(list.length, 'PO')} expiring \u00b7 ${rupee(value)}`} right={back}>
+        {list.length ? <ProjectList settings={settings} rows={list} label="Projects expiring in this month" shaded /> : <p className="cx-empty">No POs expiring in this month.</p>}
+      </Card>
+    );
+  }
+
+  const counts = (perYear[year] || Array.from({ length: 12 }, () => [])).map((l) => l.length);
   const most = Math.max(1, ...counts);
   const total = counts.reduce((s, x) => s + x, 0);
   const select = (
@@ -447,8 +571,10 @@ function Months({ settings, rows }) {
         {MONTHS.map((name, i) => {
           const past = Number(year) < now.getFullYear() || (year === thisYear && i < now.getMonth());
           const cls = 'cx-month' + (counts[i] ? ' has' : '') + (counts[i] && past ? ' past' : '') + (year === thisYear && i === now.getMonth() ? ' current' : '');
+          const show = () => { if (year) setOpen({ year, month: i }); };
           return (
-            <div key={name} className={cls} style={{ '--fill': counts[i] / most }} title={`${name}: ${plural(counts[i], 'PO')} expiring`}>
+            <div key={name} className={cls} style={{ '--fill': counts[i] / most, cursor: 'pointer' }} title={`${name}: ${plural(counts[i], 'PO')} expiring. Click to see the list`}
+              role="button" tabIndex={0} onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } }}>
               <span className="cx-month-name">{name.slice(0, 3)}</span>
               <span className="cx-month-count">{counts[i]}</span>
               <i />
@@ -467,6 +593,15 @@ export default function Panels({ settings, data, selected, filters, options, upd
   const segmentColumn = ((settings.listColumns || []).find((c) => plain(c.column) === 'segment') || {}).column || 'Segment';
   const names = { value: settings.totalColumn };
 
+  // The years ticked in the Year filter on the left, as first years (2025 = 2025-26). Nothing ticked or everything ticked = no filter, like the dropdown's "All".
+  const yearTicked = filters ? filters.year : undefined;
+  const yearAll = options ? options.year : undefined;
+  const filterYears = useMemo(() => {
+    const ticked = yearTicked || [];
+    if (ticked.length === 0 || ticked.length === (yearAll || []).length) return [];
+    return ticked.map(fyFromText).filter((y) => y !== null);
+  }, [yearTicked, yearAll]);
+
   const segmentAll = useMemo(() => {
     const list = Array.isArray(data.segmentCounts)
       ? data.segmentCounts.map((s) => ({ label: s.segment, n: s.n, value: s.value || 0 }))
@@ -477,6 +612,18 @@ export default function Panels({ settings, data, selected, filters, options, upd
   const segmentItems = useMemo(() => segmentAll.map((s) => ({ label: s.label, v: segmentBy === 'value' ? s.value : s.n }))
     .filter((s) => s.v > 0).sort((a, b) => b.v - a.v || a.label.localeCompare(b.label)), [segmentAll, segmentBy]);
   const segmentTotal = segmentAll.reduce((s, x) => s + x.n, 0);
+
+  // A clicked bar stays alone and its projects are listed beside it. Clicking it again (or "All segments") goes back.
+  const [openSegment, setOpenSegment] = useState(null); // { label, from: screen position of the clicked bar }
+  const [arrived, setArrived] = useState(false); // true once the bar has reached the left: then the results show
+  const showSegment = (label, from) => { setArrived(false); setOpenSegment({ label, from }); };
+  const picked = openSegment === null ? null : segmentAll.find((s) => same(s.label, openSegment.label)) || null;
+  const pickedRows = useMemo(() => {
+    if (!picked) return [];
+    const due = (r) => String(r[settings.columns.expiry] || '');
+    return data.rows.filter((r) => same(norm(r[segmentColumn]) || 'Not set', picked.label))
+      .sort((a, b) => due(a).localeCompare(due(b)));
+  }, [data, picked, segmentColumn, settings]);
 
   // The segment of the clicked project is outlined in the chart.
   const markSegment = useMemo(() => (selected && selected[segmentColumn] != null ? [norm(selected[segmentColumn]) || 'Not set'] : []), [selected, segmentColumn]);
@@ -507,14 +654,37 @@ export default function Panels({ settings, data, selected, filters, options, upd
   const none = (text) => <p className="cx-empty">{text}</p>;
   return (
     <div className="cx-board" ref={board}>
-      <MonthlyPerformance settings={settings} data={data} />
+      <MonthlyPerformance settings={settings} data={data} filterYears={filterYears} />
 
       <Months settings={settings} rows={data.rows} />
 
-      <Card cls="cx-segment" icon="bars" tone={GOLD} title="Projects by Segment" sub={`${plural(segmentTotal, 'project')} in ${plural(segmentAll.length, 'segment')}${selected ? ` | ${ref} is in ${titleCase(markSegment[0] || '')}` : ''}`}
-        right={<Switch value={segmentBy} onChange={setSegmentBy} label="Count or value" options={[['count', 'Count'], ['value', 'Value']]} />}>
-        {segmentItems.length
-          ? <VBar items={segmentItems} color={NAVY} money={segmentBy === 'value'} marks={markSegment} aria="Projects per segment" />
+      <Card cls="cx-segment" icon="bars" tone={GOLD} title={picked ? titleCase(picked.label) : 'Projects by Segment'}
+        sub={picked
+          ? `${plural(picked.n, 'project')} \u00b7 ${rupee(picked.value)}${pickedRows.length < picked.n ? ` (only the ${pickedRows.length} loaded are listed; use the filters to narrow down)` : ''}`
+          : `${plural(segmentTotal, 'project')} in ${plural(segmentAll.length, 'segment')}${selected ? ` | ${ref} is in ${titleCase(markSegment[0] || '')}` : ''}`}
+        right={(
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {picked && <button type="button" className="btn btn-light" style={{ padding: '4px 10px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={() => setOpenSegment(null)}>{'\u2190'} All segments</button>}
+            <Switch value={segmentBy} onChange={setSegmentBy} label="Count or value" options={[['count', 'Count'], ['value', 'Value']]} />
+          </div>
+        )}>
+        {picked ? (
+          <div style={{ display: 'flex', gap: 12, flex: '1 1 auto', height: '100%', minHeight: 0, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', width: 210, flex: 'none', minHeight: 140 }}>
+              <VBar key="one" slideFrom={openSegment.from} onArrived={() => setArrived(true)} max={segmentItems.length ? segmentItems[0].v : undefined} items={[{ label: picked.label, v: segmentBy === 'value' ? picked.value : picked.n }]} color={NAVY} money={segmentBy === 'value'}
+                total={segmentAll.reduce((s, x) => s + (segmentBy === 'value' ? x.value : x.n), 0)}
+                onPick={() => setOpenSegment(null)} hint="Click to see all segments" aria={'Projects in ' + picked.label} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0 }}>
+              {arrived && (
+                <FadeIn key={picked.label}>
+                  {pickedRows.length ? <ProjectList settings={settings} rows={pickedRows} label={'Projects in ' + picked.label} /> : none('None of the loaded projects are in this segment.')}
+                </FadeIn>
+              )}
+            </div>
+          </div>
+        ) : segmentItems.length
+          ? <VBar key="all" items={segmentItems} color={NAVY} money={segmentBy === 'value'} marks={markSegment} onPick={showSegment} hint="Click to see the list" aria="Projects per segment" />
           : none('No projects to show.')}
       </Card>
     </div>

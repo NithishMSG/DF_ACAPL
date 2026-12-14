@@ -1,6 +1,13 @@
 // Shared helpers: talking to the server, and how text and numbers are shown.
-// The Entry tab's secret code lives here (memory only), and is sent with every request once unlocked.
-export const session = { token: '', onLocked: null };
+// The login's secret code lives here, and is sent with every request once logged in.
+// It is also kept in sessionStorage (this browser tab only, gone when the tab is closed), so a page reload does not log you out.
+const TOKEN_KEY = 'acapl_login_token';
+const stored = () => { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (err) { return ''; } };
+export const session = {
+  token: stored(),
+  onLocked: null, // main.jsx: called when the server says the login ended (30 minutes unused, ID disabled ...)
+  set(token) { session.token = token || ''; try { if (token) sessionStorage.setItem(TOKEN_KEY, token); else sessionStorage.removeItem(TOKEN_KEY); } catch (err) { /* works without it, only a reload logs out */ } },
+};
 
 export async function request(url, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -11,7 +18,7 @@ export async function request(url, options = {}) {
     throw new Error('The server gave an unexpected answer. Make sure the newest server.js is in the DF_ACAPL folder, then restart it (taskkill /F /IM node.exe, then node server.js).');
   }
   if (!response.ok) {
-    if (response.status === 401 && data.locked && session.onLocked) session.onLocked('Entry was locked. Enter the password to continue.');
+    if (response.status === 401 && data.locked && session.token && session.onLocked) session.onLocked('You were logged out (no activity for a while). Please log in again.');
     const failure = new Error(data.error || 'Request failed');
     failure.retryAfter = data.retryAfter;
     throw failure;

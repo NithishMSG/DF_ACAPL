@@ -1,0 +1,140 @@
+// Login for the Data Filtering app.
+//  - Everybody can READ and EXPORT without logging in.
+//  - Only a signed-in ID with role "full" can use the Entry tab (add, edit, delete).
+//  - IDs live in users.json (next to server.js). Add / change them with:  node add-user.js
+// The password is never stored: only a scrypt hash of it (Node's built-in crypto, no extra package).
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const USERS_FILE = process.env.USERS_FILE || path.join(__dirname, 'users.json');
+const SESSION_MS = 30 * 60 * 1000;      // a signed-in person is logged out after 30 minutes without use
+const MAX_TRIES = 4;                    // wrong passwords allowed in a row
+const BLOCK_MS = 60 * 1000;             // then this computer is blocked for 60 seconds
+const LONG_BLOCK_MS = 30 * 60 * 1000;   // a wrong password AFTER that first block: blocked for 30 minutes
+const ROLES = ['full', 'viewer'];       // full = everything; viewer = read and export (same as not logging in)
+
+// ---------- password hashes ----------
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(password), salt, 64);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+function checkPassword(password, stored) {
+  const [kind, saltHex, hashHex] = String(stored || '').split('$');
+  if (kind !== 'scrypt' || !saltHex || !hashHex) return false;
+  const want = Buffer.from(hashHex, 'hex');
+  const got = crypto.scryptSync(String(password), Buffer.from(saltHex, 'hex'), want.length);
+  return crypto.timingSafeEqual(got, want);
+}
+const DUMMY_HASH = hashPassword('not-a-real-password'); // an unknown ID costs the same time as a known one
+
+// ---------- users.json (re-read whenever the file changes, so no restart is needed) ----------
+let cache = { mtime: -1, users: [] };
+function loadUsers() {
+  try {
+    const stat = fs.statSync(USERS_FILE);
+    if (stat.mtimeMs !== cache.mtime) {
+      const data = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+      cache = { mtime: stat.mtimeMs, users: Array.isArray(data.users) ? data.users : [] };
+    }
+  } catch (err) {
+    cache = { mtime: -1, users: [] }; // no file yet = no IDs yet
+  }
+  return cache.users;
+}
+const findUser = (id) => loadUsers().find((u) => String(u.id).toLowerCase() === String(id || '').trim().toLowerCase());
+function saveUsers(users) {
+  fs.writeFileSync(USERS_FILE, JSON.stringify({ users }, null, 2) + '\n', { mode: 0o600 });
+  cache = { mtime: -1, users: [] };
+}
+const publicUser = (u) => ({ id: u.id, name: u.name || u.id, role: u.role });
+
+// ---------- sessions and the wrong-password counter (in memory: a restart clears both) ----------
+const sessions = new Map();   // secret code -> { id, last }
+const attempts = new Map();   // computer address -> { count, until, last, strikes }
+
+function waitText(seconds) {
+  if (seconds < 120) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+  return `${Math.ceil(seconds / 60)} minutes`;
+}
+
+// The signed-in person behind a request, or null. Disabled / removed / changed IDs stop working at once.
+function whoIs(req) {
+  const token = req.get('x-entry-token') || '';
+  const s = sessions.get(token);
+  const now = Date.now();
+  if (!s) return null;
+  const user = findUser(s.id);
+  if (now - s.last > SESSION_MS || !user || user.active === false) { sessions.delete(token); return null; }
+  s.last = now;
+  return publicUser(user);
+}
+
+function mount(app) {
+  app.post('/api/login', (req, res) => {
+    const now = Date.now();
+    const who = req.ip;
+    const record = attempts.get(who) || { count: 0, until: 0, last: 0, strikes: 0 };
+    if (now - record.last > 10 * 60 * 1000) record.count = 0; // old wrong tries are forgotten
+    if (record.until > now) {
+      const wait = Math.ceil((record.until - now) / 1000);
+      return res.status(429).json({ error: `Too many wrong passwords. Try again in ${waitText(wait)}.`, retryAfter: wait });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const id = typeof body.userId === 'string' ? body.userId : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!loadUsers().length) {
+      return res.status(503).json({ error: 'No login IDs exist yet. On the computer that runs the server, open a command window in the DF_ACAPL folder and run:  node add-user.js add yourname' });
+    }
+    if (!id.trim() || !password) return res.status(400).json({ error: 'Type the user ID and the password.' });
+    const user = findUser(id);
+    const good = checkPassword(password, user ? user.hash : DUMMY_HASH) && user && user.active !== false;
+    if (!good) {
+      record.last = now;
+      if (record.strikes >= 1) { // a wrong password after the first block has ended
+        record.until = now + LONG_BLOCK_MS; record.count = 0; record.strikes += 1;
+        attempts.set(who, record);
+        return res.status(429).json({ error: 'Wrong ID or password again. Login is blocked for 30 minutes.', retryAfter: LONG_BLOCK_MS / 1000 });
+      }
+      record.count += 1;
+      if (record.count >= MAX_TRIES) {
+        record.until = now + BLOCK_MS; record.count = 0; record.strikes = 1;
+        attempts.set(who, record);
+        return res.status(429).json({ error: 'Too many wrong passwords.', retryAfter: BLOCK_MS / 1000 });
+      }
+      attempts.set(who, record);
+      const left = MAX_TRIES - record.count;
+      return res.status(401).json({ error: `Wrong ID or password. ${left} attempt${left === 1 ? '' : 's'} left.` });
+    }
+    attempts.delete(who);
+    const token = crypto.randomBytes(32).toString('hex');
+    sessions.set(token, { id: user.id, last: now });
+    res.json({ token, user: publicUser(user) });
+  });
+
+  // Lets the page show the countdown even after it was reloaded during a block.
+  app.get('/api/lockstatus', (req, res) => {
+    const record = attempts.get(req.ip);
+    res.json({ retryAfter: record && record.until > Date.now() ? Math.ceil((record.until - Date.now()) / 1000) : 0 });
+  });
+
+  // Who is signed in right now ({ user: null } when nobody). Used when the page is reloaded.
+  app.get('/api/me', (req, res) => res.json({ user: whoIs(req) }));
+
+  app.post('/api/logout', (req, res) => {
+    sessions.delete(req.get('x-entry-token') || '');
+    res.json({ ok: true });
+  });
+
+  // Everything under /api/entry (add, edit, delete) needs a signed-in ID with role "full".
+  // This is checked HERE, on the server; hiding buttons in the page is only a convenience.
+  app.use('/api/entry', (req, res, next) => {
+    const user = whoIs(req);
+    if (!user) return res.status(401).json({ error: 'Please log in with a full-access ID to use Entry.', locked: true });
+    if (user.role !== 'full') return res.status(403).json({ error: 'Your ID can read and export only. Log in with a full-access ID to add, edit or delete.' });
+    next();
+  });
+}
+
+module.exports = { mount, hashPassword, checkPassword, loadUsers, saveUsers, findUser, USERS_FILE, ROLES, SESSION_MS };

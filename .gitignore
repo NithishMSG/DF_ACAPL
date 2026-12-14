@@ -3,3 +3,6 @@ node_modules/
 *.log
 .DS_Store
 Entry.js
+*.gguf
+*.gguf
+users.json

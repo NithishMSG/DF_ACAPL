@@ -1,7 +1,8 @@
 // The starting point of the React app: header, tabs, and the three screens.
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getJSON } from './util';
+import { getJSON, postJSON, session } from './util';
+import LoginMenu from './login';
 import ProjectsView from './projects';
 import EntryView from './entry';
 import CustomView from './custom';
@@ -37,10 +38,39 @@ function App() {
   const [tab, setTab] = useState('projects');
   const [dataVersion, setDataVersion] = useState(0); // goes up after Entry changes: the table reloads
   const [pendingEdit, setPendingEdit] = useState(null); // the project to open in Entry ("Edit" button)
+  const [user, setUser] = useState(null); // the signed-in person { id, name, role }, or null (read and export only)
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [notice, setNotice] = useState(''); // why the login ended ("no activity for a while")
   const top = useRef(null);
+  const canEdit = Boolean(user && user.role === 'full');
 
   useEffect(() => {
     getJSON('/api/config').then(setSettings).catch((err) => setProblem('Could not reach the server: ' + err.message));
+  }, []);
+
+  // A login kept from before a page reload (same browser tab): ask the server who it is.
+  useEffect(() => {
+    if (!session.token) return;
+    getJSON('/api/me').then((d) => { if (d.user) setUser(d.user); else session.set(''); }).catch(() => {});
+  }, []);
+  // The server says the login ended (30 minutes unused, or the ID was disabled).
+  useEffect(() => {
+    session.onLocked = (text) => { session.set(''); setUser(null); setPendingEdit(null); setNotice(text); };
+    return () => { session.onLocked = null; };
+  }, []);
+  // Opening the Entry tab checks that the login is still good (ID disabled, server restarted, 30 minutes unused),
+  // so a person is not surprised only when pressing Save.
+  useEffect(() => {
+    if (tab !== 'entry' || !session.token) return;
+    getJSON('/api/me').then((d) => {
+      if (d.user) setUser(d.user);
+      else if (session.onLocked) session.onLocked('You were logged out (no activity for a while). Please log in again.');
+    }).catch(() => {});
+  }, [tab]);
+  const onUser = useCallback((u) => { setUser(u); setNotice(''); }, []);
+  const logout = useCallback(async () => {
+    try { await postJSON('/api/logout', {}); } catch (err) { /* logging out of this page is what matters */ }
+    session.set(''); setUser(null); setPendingEdit(null); setNotice('');
   }, []);
 
   // The height of the pinned header, used by style.css to fit the page to the window.
@@ -61,10 +91,9 @@ function App() {
       <div className="sticky-top" ref={top}>
         <header className="top">
           <div className="brand">
-            <img src="app-logo.svg" alt="Adarsha logo" className="logo" />
-            <div className="brand-text">
+            <img src="app-logo-sm.svg" alt="Adarsha logo" className="logo" width="44" height="44" />
+            <div className="brand-text" style={{ marginLeft: -16 }}>{/* gap between the logo and "Insight": a number closer to 0 = wider */}
               <h2 className="page-title">Adarsha Insight</h2>
-              <h1 className="company">Adarsha Control and Automation Limited</h1>
             </div>
           </div>
           <nav className="tabs">
@@ -74,15 +103,18 @@ function App() {
               ))}
             </div>
           </nav>
-          <Clock />
+          <div className="top-end">
+            <Clock />
+            <LoginMenu user={user} open={loginOpen} setOpen={setLoginOpen} notice={notice} onUser={onUser} onLogout={logout} />
+          </div>
         </header>
       </div>
       {!settings && <p className={'boot' + (problem ? ' error' : '')} role="status">{problem || 'Loading...'}</p>}
       {settings && (
         <>
           {/* All three stay in place (only hidden), so filters, the form and the chat are kept when you switch tabs */}
-          <ProjectsView settings={settings} active={tab === 'projects' || tab === 'charts'} view={tab === 'charts' ? 'charts' : 'projects'} dataVersion={dataVersion} onEdit={edit} />
-          <EntryView settings={settings} active={tab === 'entry'} onChanged={changed} pending={pendingEdit} onPendingDone={pendingDone} />
+          <ProjectsView settings={settings} active={tab === 'projects' || tab === 'charts'} view={tab === 'charts' ? 'charts' : 'projects'} dataVersion={dataVersion} onEdit={edit} canEdit={canEdit} />
+          <EntryView settings={settings} active={tab === 'entry'} user={user} notice={notice} onLogin={() => setLoginOpen(true)} onLogout={logout} onChanged={changed} pending={pendingEdit} onPendingDone={pendingDone} />
           <CustomView active={tab === 'custom'} />
         </>
       )}
@@ -90,5 +122,6 @@ function App() {
   );
 }
 
+document.title = 'Adarsha Insight'; // the app name: browser tab, window and "Install app"
 setupHoverTips(); // full-text popup for any text that is cut with "..."
 createRoot(document.getElementById('root')).render(<App />);

@@ -142,7 +142,7 @@ function SearchRow({ search, onSearch }) {
 }
 
 // view = 'projects' (filters + table + details) or 'charts' (filters + the three charts). Both share the same filters and data.
-export default function ProjectsView({ settings, active, view, dataVersion, onEdit }) {
+export default function ProjectsView({ settings, active, view, dataVersion, onEdit, canEdit }) {
   const { filters, options, data, loading, error, settled, update, reset, request } = useProjects(settings, dataVersion);
 
   // v39: the Segment and monthly chart numbers are asked for only while the Charts tab is open (the Projects tab does not need them).
@@ -242,7 +242,7 @@ export default function ProjectsView({ settings, active, view, dataVersion, onEd
           <>
             <div className={'layout' + (selected ? '' : ' no-details')}>
               <Table settings={settings} rows={rows} totals={totals} words={words} loading={loading} selected={selected} onSelect={setSelected} />
-              {selected && <Details settings={settings} row={selected} onClose={() => setSelected(null)} onEdit={onEdit} />}
+              {selected && <Details settings={settings} row={selected} onClose={() => setSelected(null)} onEdit={onEdit} canEdit={canEdit} />}
             </div>
             <div className="status-row">
               <p id="status" role="status" className={error || downloadError ? 'error' : ''}>{status}</p>

@@ -168,9 +168,18 @@ app.post('/api/report', wrap(async (req, res) => {
   const plan = await ask.reportPlanSmart(question, all, new Date(), previous, fresh); // follow-up, new report, then the local AI if stuck
   if (plan.empty) return res.json(plan);
   const filters = readFilters(plan.filters);
-  const data = await queries.getReport(pool, filters, plan.columns.map((c) => c.column), undefined, { sort: plan.sort, limit: plan.limit, group: plan.group });
+  let data = await queries.getReport(pool, filters, plan.columns.map((c) => c.column), undefined, { sort: plan.sort, limit: plan.limit, group: plan.group });
+  if (plan.ranks && plan.ranks.length && !data.grouped) { // v52: "second / third highest ...": the first N rows were read, only the wanted ranks are kept
+    const keep = plan.ranks.filter((n) => n <= data.rows.length).map((n) => data.rows[n - 1]);
+    const missing = plan.ranks.filter((n) => n > data.rows.length);
+    if (missing.length) plan.notes = [...(plan.notes || []), `There are only ${data.rows.length} matching projects, so there is no number ${missing.join(', ')}.`];
+    const totals = {};
+    data.columns.filter((c) => c.type === 'money').forEach((c) => { totals[c.column] = keep.reduce((t, r) => t + (Number(r[c.column]) || 0), 0); });
+    data = { ...data, rows: keep, count: keep.length, totals, truncated: false, limited: true };
+  }
   const c = config.columns || {};
   const answer = skills.answerFor(plan, data, { ref: c.acaRef, customer: c.customer, nice: [c.incharge, c.customer, config.statusColumn] }); // the figure behind "how many ...", "which customer has the highest ..."
+  if (plan.ranks && plan.sort) plan.sort = { ...plan.sort, ranks: plan.ranks }; // v52: travels back with the next follow-up, so "add the first largest too" can add to the ranks shown
   res.json({ ...plan, filters, ...data, answer });
 }));
 
@@ -184,94 +193,10 @@ app.post('/api/export/report', wrap(async (req, res) => {
   sendExcel(res, excel.reportWorkbook(data), `Adarsha_Report_${today()}.xlsx`);
 }));
 
-// 6) The Entry tab is protected by a password. Write it in the .env file as
-//    ENTRY_PASSWORD=yourpassword  (then restart). Without it the Entry tab stays locked.
-const ENTRY_PASSWORD = process.env.ENTRY_PASSWORD || '';
-const SESSION_MS = 30 * 60 * 1000;        // unlocked Entry locks itself after 30 minutes without use
-const sessions = new Map();               // secret code -> time it was last used
-const MAX_TRIES = 4;                      // wrong passwords allowed in a row
-const BLOCK_MS = 60 * 1000;               // then Entry is blocked for 60 seconds
-const LONG_BLOCK_MS = 30 * 60 * 1000;     // if a wrong password is typed AFTER that first block: blocked for 30 minutes
-const attempts = new Map();               // computer address -> { count, until, last, strikes } (wrong-password counter)
-
-// Turns seconds into plain words, e.g. 45 -> "45 seconds", 1800 -> "30 minutes".
-function waitText(seconds) {
-  if (seconds < 120) return `${seconds} second${seconds === 1 ? '' : 's'}`;
-  const minutes = Math.ceil(seconds / 60);
-  return `${minutes} minutes`;
-}
-const fingerprint = (text) => crypto.createHash('sha256').update(String(text)).digest();
-
-function passwordIsRight(given) {
-  if (!ENTRY_PASSWORD) return false;
-  return crypto.timingSafeEqual(fingerprint(given), fingerprint(ENTRY_PASSWORD));
-}
-
-app.post('/api/entry/login', (req, res) => {
-  if (!ENTRY_PASSWORD) {
-    return res.status(503).json({ error: 'No Entry password is set yet. Add a line ENTRY_PASSWORD=yourpassword to the .env file, then restart the server.' });
-  }
-  const now = Date.now();
-  const who = req.ip;
-  const record = attempts.get(who) || { count: 0, until: 0, last: 0, strikes: 0 };
-  if (now - record.last > 10 * 60 * 1000) record.count = 0; // old wrong tries are forgotten
-  if (record.until > now) {
-    const wait = Math.ceil((record.until - now) / 1000);
-    return res.status(429).json({ error: `Too many wrong passwords. Try again in ${waitText(wait)}.`, retryAfter: wait });
-  }
-  const given = req.body && typeof req.body.password === 'string' ? req.body.password : '';
-  if (!passwordIsRight(given)) {
-    record.last = now;
-    // A wrong password after the first block has ended: blocked for 30 minutes.
-    if (record.strikes >= 1) {
-      record.until = now + LONG_BLOCK_MS;
-      record.count = 0;
-      record.strikes += 1;
-      attempts.set(who, record);
-      return res.status(429).json({ error: 'Wrong password again. Entry is blocked for 30 minutes.', retryAfter: LONG_BLOCK_MS / 1000 });
-    }
-    record.count += 1;
-    if (record.count >= MAX_TRIES) {
-      record.until = now + BLOCK_MS;
-      record.count = 0;
-      record.strikes = 1; // the next wrong password gets the 30-minute block
-      attempts.set(who, record);
-      return res.status(429).json({ error: 'Too many wrong passwords.', retryAfter: BLOCK_MS / 1000 });
-    }
-    attempts.set(who, record);
-    const left = MAX_TRIES - record.count;
-    return res.status(401).json({ error: `Wrong password. ${left} attempt${left === 1 ? '' : 's'} left.` });
-  }
-  attempts.delete(who);
-  const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, now);
-  res.json({ token });
-});
-
-// Lets the page show the countdown even after it was reloaded during a block.
-app.get('/api/entry/lockstatus', (req, res) => {
-  const record = attempts.get(req.ip);
-  const wait = record && record.until > Date.now() ? Math.ceil((record.until - Date.now()) / 1000) : 0;
-  res.json({ retryAfter: wait });
-});
-
-app.post('/api/entry/logout', (req, res) => {
-  sessions.delete(req.get('x-entry-token') || '');
-  res.json({ ok: true });
-});
-
-// Everything else under /api/entry needs the secret code that login gave out.
-app.use('/api/entry', (req, res, next) => {
-  const token = req.get('x-entry-token') || '';
-  const lastUsed = sessions.get(token);
-  const now = Date.now();
-  if (!lastUsed || now - lastUsed > SESSION_MS) {
-    sessions.delete(token);
-    return res.status(401).json({ error: 'Entry is locked. Please enter the password.', locked: true });
-  }
-  sessions.set(token, now);
-  next();
-});
+// 6) LOGIN (v57). Reading and the Excel exports need no login. Everything under /api/entry (add, edit, delete)
+//    needs a signed-in ID with role "full". The IDs are in users.json; manage them with:  node add-user.js
+//    All of it is in auth.js (routes /api/login, /api/logout, /api/me, /api/lockstatus and the /api/entry guard).
+require('./auth').mount(app);
 
 // 7) API for the Entry tab: add, edit and delete projects.
 const textOf = (v) => (typeof v === 'string' ? v : '');
