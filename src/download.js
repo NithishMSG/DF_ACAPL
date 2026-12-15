@@ -1,5 +1,6 @@
 // Excel downloads: the Save window (rename + browse) and the "Download Complete" card.
 // Copied unchanged from the old app.js: it builds its own pop-up outside the React tree.
+import { session } from './util'; // v66: the login token is sent with a download, so the activity log can name who downloaded
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 // A safe file name: no characters Windows does not allow, always ends in .xlsx
@@ -190,14 +191,18 @@ export async function downloadExcel(url, fetchOptions, fallbackName, button, sho
   showError('');
   let blob = null;
   let name = fallbackName;
+  let exportId = ''; // the server's number for this download; sent back once the file is really saved (the activity log)
   try {
-    const response = await fetch(url, fetchOptions);
+    // the login token goes along, so the activity log can name the person who downloaded
+    const headers = { ...(fetchOptions && fetchOptions.headers ? fetchOptions.headers : {}), ...(session.token ? { 'X-Entry-Token': session.token } : {}) };
+    const response = await fetch(url, { ...fetchOptions, headers });
     if (!response.ok) {
       let message = 'The server does not have the download feature yet. Put the newest server.js and excel.js in the DF_ACAPL folder, then restart it.';
       try { message = (await response.json()).error || message; } catch (err) { /* an old server answers with a web page */ }
       throw new Error(message);
     }
     blob = await response.blob();
+    exportId = response.headers.get('X-Export-Id') || '';
     const named = (response.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
     if (named) name = named[1];
   } catch (err) {
@@ -209,7 +214,11 @@ export async function downloadExcel(url, fetchOptions, fallbackName, button, sho
   if (!blob) return;
   try {
     const saved = await saveWithDialog(blob, name); // rename + choose the folder
-    if (saved) showDownloadToast(saved); // the window is gone: show the "Download Complete" card
+    if (saved) {
+      showDownloadToast(saved); // the window is gone: show the "Download Complete" card
+      // Only now (saved, not cancelled, not failed) the server writes the download into the activity log.
+      if (exportId) fetch('/api/export/done', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: exportId }) }).catch(() => {});
+    }
   } catch (err) {
     showError('Could not save: ' + err.message);
   }

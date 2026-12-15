@@ -100,11 +100,20 @@ test('request: sends the Entry secret code only when it is set; a locked answer 
     util.session.token = '';
     await assert.rejects(() => util.getJSON('/x'));
     assert.equal(seen[0]['X-Entry-Token'], undefined);
+    assert.equal(message, ''); // nobody was logged in, so there is no "you were logged out" message
     util.session.token = 'abc';
     await assert.rejects(() => util.getJSON('/x'));
     assert.equal(seen[1]['X-Entry-Token'], 'abc');
-    assert.match(message, /locked/i);
+    assert.match(message, /logged out/i); // the login ended: the page says so (v57 login; before: "Entry was locked")
   } finally { globalThis.fetch = real; util.session.token = ''; util.session.onLocked = null; }
+});
+test('session.set: keeps the login code, empty clears it', () => {
+  try {
+    util.session.set('xyz');
+    assert.equal(util.session.token, 'xyz');
+    util.session.set('');
+    assert.equal(util.session.token, '');
+  } finally { util.session.token = ''; }
 });
 test('postJSON: JSON body and header', async () => {
   const real = globalThis.fetch;

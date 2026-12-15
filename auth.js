@@ -71,7 +71,9 @@ function whoIs(req) {
   return publicUser(user);
 }
 
-function mount(app) {
+// onEvent(type, { id, name, ip }) is called for 'login', 'login_failed' and 'logout' (the server writes them to the activity log).
+function mount(app, onEvent) {
+  const tell = (type, who) => { try { if (onEvent) onEvent(type, who); } catch (err) { /* the log never blocks a login */ } };
   app.post('/api/login', (req, res) => {
     const now = Date.now();
     const who = req.ip;
@@ -91,6 +93,7 @@ function mount(app) {
     const user = findUser(id);
     const good = checkPassword(password, user ? user.hash : DUMMY_HASH) && user && user.active !== false;
     if (!good) {
+      tell('login_failed', { id: id.trim().slice(0, 64) || '(empty)', name: null, ip: req.ip });
       record.last = now;
       if (record.strikes >= 1) { // a wrong password after the first block has ended
         record.until = now + LONG_BLOCK_MS; record.count = 0; record.strikes += 1;
@@ -110,6 +113,7 @@ function mount(app) {
     attempts.delete(who);
     const token = crypto.randomBytes(32).toString('hex');
     sessions.set(token, { id: user.id, last: now });
+    tell('login', { id: user.id, name: user.name || user.id, ip: req.ip });
     res.json({ token, user: publicUser(user) });
   });
 
@@ -123,6 +127,8 @@ function mount(app) {
   app.get('/api/me', (req, res) => res.json({ user: whoIs(req) }));
 
   app.post('/api/logout', (req, res) => {
+    const was = whoIs(req);
+    if (was) tell('logout', { id: was.id, name: was.name, ip: req.ip });
     sessions.delete(req.get('x-entry-token') || '');
     res.json({ ok: true });
   });
@@ -132,9 +138,10 @@ function mount(app) {
   app.use('/api/entry', (req, res, next) => {
     const user = whoIs(req);
     if (!user) return res.status(401).json({ error: 'Please log in with a full-access ID to use Entry.', locked: true });
+    req.user = user; // the routes below write this person into the activity log
     if (user.role !== 'full') return res.status(403).json({ error: 'Your ID can read and export only. Log in with a full-access ID to add, edit or delete.' });
     next();
   });
 }
 
-module.exports = { mount, hashPassword, checkPassword, loadUsers, saveUsers, findUser, USERS_FILE, ROLES, SESSION_MS };
+module.exports = { mount, currentUser: whoIs, hashPassword, checkPassword, loadUsers, saveUsers, findUser, USERS_FILE, ROLES, SESSION_MS };

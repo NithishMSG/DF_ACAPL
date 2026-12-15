@@ -579,7 +579,7 @@ async function loadEntry(pool, year, acaRef) {
 // The ACA Ref No must not be empty, and no other project of the same year may already use it.
 // (Without this, a project could be saved that can never be opened, changed or deleted again.)
 // "except" is the WHERE part of the project being changed, so it does not clash with itself.
-async function checkRef(pool, entry, ref, except) {
+async function checkRef(pool, entry, ref, except, table) {
   const text = String(ref === null || ref === undefined ? '' : ref).trim();
   if (!text) throw userError('ACA Ref No is required. Please fill it in.');
   // The year at the end of the ACA Ref No (ACAPL/78/14-15 -> 14-15) decides which year the page shows the project under,
@@ -588,7 +588,7 @@ async function checkRef(pool, entry, ref, except) {
   if (refYear && refYear[1] !== String(entry.year).slice(2)) {
     throw userError(`ACA Ref No "${text}" ends in ${refYear[1]}, but the chosen year is ${entry.year}. Choose the year ${'20' + refYear[1]} or correct the ACA Ref No.`);
   }
-  let sql = `SELECT COUNT(*) AS n FROM ${q(entry.table)} WHERE TRIM(COALESCE(${q(columns.acaRef)}, '')) = ?`;
+  let sql = `SELECT COUNT(*) AS n FROM ${q(table || entry.table)} WHERE TRIM(COALESCE(${q(columns.acaRef)}, '')) = ?`;
   const params = [text];
   if (except) { sql += ` AND NOT (${except.where})`; params.push(...except.params); }
   const [[{ n }]] = await pool.query(sql, params);
@@ -610,48 +610,244 @@ async function withRefLock(table, ref, run) {
   try { return await run(); } finally { release(); if (refQueues.get(key) === tail) refQueues.delete(key); }
 }
 
-async function addProject(pool, year, values) {
+// ---------------------------------------------------------------------------
+// ACTIVITY LOG (v65): who added, changed or deleted what. Every change in Entry is saved TOGETHER with its log line in one
+// MySQL transaction: if the log line cannot be written, the change is not made either. The table is made automatically the
+// first time (or by create_audit_log.sql). Name: config.js `auditTable` (default audit_log).
+//   add    -> the values that were saved
+//   update -> only the fields that really changed, each as { old, new }
+//   delete -> the complete old row (so it can be put back by hand)
+//   export -> an Excel download (table / project / report): what, how many rows, the filters; written by logEvent for EVERYONE, logged in or not
+//   login / login_failed / logout -> written by logEvent (the server calls it; a failure there never blocks a login)
+// `who` = { id, name, ip }. Without `who` (old direct calls, old tests) nothing is logged and no transaction is used, as before.
+// ---------------------------------------------------------------------------
+const auditTable = /^[A-Za-z0-9_]{1,64}$/.test(String(config.auditTable || '')) ? config.auditTable : 'audit_log';
+let auditReady = null;
+function ensureAuditTable(pool) {
+  if (!auditReady) {
+    auditReady = pool.query(
+      `CREATE TABLE IF NOT EXISTS ${q(auditTable)} (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        user_id VARCHAR(64) NOT NULL,
+        user_name VARCHAR(120) NULL,
+        action VARCHAR(20) NOT NULL,
+        year_label VARCHAR(20) NULL,
+        table_name VARCHAR(80) NULL,
+        aca_ref VARCHAR(200) NULL,
+        changes LONGTEXT NULL,
+        ip VARCHAR(64) NULL,
+        INDEX idx_at (at), INDEX idx_user (user_id), INDEX idx_ref (aca_ref)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    ).catch((err) => {
+      auditReady = null; // try again next time
+      console.error('Activity log table could not be made:', err.message);
+      throw userError(`The activity log table "${auditTable}" does not exist and could not be made, so nothing was changed. Run create_audit_log.sql once in MySQL Workbench (or give the app's MySQL user the CREATE permission).`);
+    });
+  }
+  return auditReady;
+}
+async function writeAudit(db, who, rec) {
+  await db.query(
+    `INSERT INTO ${q(auditTable)} (user_id, user_name, action, year_label, table_name, aca_ref, changes, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [String(who.id || '').slice(0, 64), who.name ? String(who.name).slice(0, 120) : null, rec.action, rec.year ? String(rec.year).slice(0, 20) : null,
+      rec.table ? String(rec.table).slice(0, 80) : null, rec.ref === undefined || rec.ref === null ? null : String(rec.ref).slice(0, 200),
+      rec.changes === undefined ? null : JSON.stringify(rec.changes), who.ip ? String(who.ip).slice(0, 64) : null]
+  );
+}
+// Runs `run(db, log)` as one transaction (db = the connection, log(record) = writes the log line). Any error undoes everything.
+async function writing(pool, who, run) {
+  if (!who || typeof pool.getConnection !== 'function') return run(pool, async () => {});
+  await ensureAuditTable(pool); // before the transaction: making a table would end it
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const out = await run(conn, (rec) => writeAudit(conn, who, rec));
+    await conn.commit();
+    return out;
+  } catch (err) {
+    try { await conn.rollback(); } catch (e) { /* the connection is gone: MySQL undoes it by itself */ }
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+// One line for something that is not a data change (login, failed login, logout, export). extra = { ref, year } (optional).
+async function logEvent(pool, who, action, details, extra) {
+  await ensureAuditTable(pool);
+  await writeAudit(pool, who, { action, changes: details, ref: extra && extra.ref, year: extra && extra.year });
+}
+const sameValue = (o, n) => {
+  if ((o === null || o === undefined || o === '') && (n === null || n === undefined || n === '')) return true;
+  if (o === null || o === undefined || n === null || n === undefined) return false;
+  if (String(o) === String(n)) return true;
+  return o !== '' && n !== '' && Number.isFinite(Number(o)) && Number.isFinite(Number(n)) && Number(o) === Number(n);
+};
+// Only the fields that really changed: { 'Order Amt.': { old: '1000.00', new: '1500' } }
+function changedFields(old, clean) {
+  const out = {};
+  for (const name of Object.keys(clean)) {
+    if (!sameValue(old[name], clean[name])) out[name] = { old: old[name] === undefined ? null : old[name], new: clean[name] };
+  }
+  return out;
+}
+
+async function addProject(pool, year, values, who) {
   const { entry, cols } = await tableInfo(pool, year);
   const clean = cleanValues(cols, values, true);
   const names = Object.keys(clean);
   if (names.length === 0) throw userError('Fill in at least one field first.');
-  return withRefLock(entry.table, clean[columns.acaRef], async () => {
-    await checkRef(pool, entry, clean[columns.acaRef]);
+  return withRefLock(entry.table, clean[columns.acaRef], () => writing(pool, who, async (db, log) => {
+    await checkRef(db, entry, clean[columns.acaRef]);
     const sql =
       `INSERT INTO ${q(entry.table)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
-    await pool.query(sql, names.map((n) => clean[n]));
+    await db.query(sql, names.map((n) => clean[n]));
+    await log({ action: 'add', year: entry.year, table: entry.table, ref: clean[columns.acaRef], changes: { values: clean } });
     return { ok: true };
-  });
+  }));
 }
 
-async function updateProject(pool, year, key, values) {
+async function updateProject(pool, year, key, values, who) {
   const { entry, cols, keyCols } = await tableInfo(pool, year);
   const clean = cleanValues(cols, values, false);
   const names = Object.keys(clean);
   if (names.length === 0) throw userError('There are no changes to save.');
   const { where, params } = keyWhere(keyCols, key);
-  await checkOne(pool, entry, where, params);
-  // Only when the ACA Ref No itself is being changed: it may not be emptied or copied from another project.
-  const save = async () => {
+  const hasRef = Object.prototype.hasOwnProperty.call(clean, columns.acaRef);
+  const go = () => writing(pool, who, async (db, log) => {
+    await checkOne(db, entry, where, params);
+    let old = null;
+    if (who) { // the row as it is now (locked until the change is saved), for the log
+      const [rows] = await db.query(`SELECT * FROM ${q(entry.table)} WHERE ${where} LIMIT 1 FOR UPDATE`, params);
+      old = rows[0] || null;
+    }
+    // Only when the ACA Ref No itself is being changed: it may not be emptied or copied from another project.
+    if (hasRef) await checkRef(db, entry, clean[columns.acaRef], { where, params });
     const sql = `UPDATE ${q(entry.table)} SET ${names.map((n) => q(n) + ' = ?').join(', ')} WHERE ${where} LIMIT 1`;
-    await pool.query(sql, [...names.map((n) => clean[n]), ...params]);
+    await db.query(sql, [...names.map((n) => clean[n]), ...params]);
+    if (who && old) {
+      const changes = changedFields(old, clean);
+      if (Object.keys(changes).length) await log({ action: 'update', year: entry.year, table: entry.table, ref: old[columns.acaRef], changes });
+    }
     return { ok: true };
-  };
-  if (Object.prototype.hasOwnProperty.call(clean, columns.acaRef)) {
-    return withRefLock(entry.table, clean[columns.acaRef], async () => {
-      await checkRef(pool, entry, clean[columns.acaRef], { where, params });
-      return save();
-    });
-  }
-  return save();
+  });
+  return hasRef ? withRefLock(entry.table, clean[columns.acaRef], go) : go();
 }
 
-async function deleteProject(pool, year, key) {
+async function deleteProject(pool, year, key, who) {
   const { entry, keyCols } = await tableInfo(pool, year);
   const { where, params } = keyWhere(keyCols, key);
-  await checkOne(pool, entry, where, params);
-  await pool.query(`DELETE FROM ${q(entry.table)} WHERE ${where} LIMIT 1`, params);
-  return { ok: true };
+  return writing(pool, who, async (db, log) => {
+    await checkOne(db, entry, where, params);
+    let old = null;
+    if (who) {
+      const [rows] = await db.query(`SELECT * FROM ${q(entry.table)} WHERE ${where} LIMIT 1 FOR UPDATE`, params);
+      old = rows[0] || null;
+    }
+    await db.query(`DELETE FROM ${q(entry.table)} WHERE ${where} LIMIT 1`, params);
+    if (who && old) await log({ action: 'delete', year: entry.year, table: entry.table, ref: old[columns.acaRef], changes: { deleted_row: old } });
+    return { ok: true };
+  });
+}
+
+
+// ---------------------------------------------------------------------------
+// ENTRY WRITES TO THE REAL TABLE (v69). The year views are read-only on purpose (create_views.sql), so Entry cannot change them:
+// MySQL says "The target table projects_2026_27 of the UPDATE is not updatable". With config.js `entryTable: 'sample'` Entry reads
+// the project from the year view (what the page shows) but writes into that real table:
+//   update -> ONLY the columns whose value differs from what the view shows (everything else keeps its original text, for
+//             example an Order Date written as 11-Apr-2026 stays like that); the row is found by TRIM(Job_Code_No) and must be
+//             exactly ONE row, otherwise nothing is changed
+//   add    -> INSERT of the filled boxes only; the Job_Code_No must look like ACAPL/016/26-27, otherwise the view would hide it
+//   delete -> that one row; the log keeps the complete ORIGINAL row of the table
+// Amounts are written as plain numbers (42034.00) and dates as 2026-04-11: the views already read both. Without `entryTable` the
+// old way (writing into the year tables) is used.
+// ---------------------------------------------------------------------------
+const baseTable = () => (config.entryTable ? String(config.entryTable) : '');
+const REF_SHAPE = /^ACAPL\/\d+\/\d{2}-\d{2}$/i; // the same shape create_views.sql keeps; other rows are hidden from every view
+const baseColumnsCache = new Map(); // table -> Promise of a Set of lower-case column names
+async function assertBaseColumns(db, names) {
+  const table = baseTable();
+  if (!baseColumnsCache.has(table)) {
+    baseColumnsCache.set(table, Promise.resolve(db.query('SHOW COLUMNS FROM ' + q(table))).then(([rows]) => new Set(rows.map((r) => String(r.Field).toLowerCase()))).catch((err) => {
+      baseColumnsCache.delete(table);
+      if (err && err.code === 'ER_NO_SUCH_TABLE') throw userError(`The table "${table}" was not found. Set entryTable in config.js to the real table name.`);
+      throw err;
+    }));
+  }
+  const have = await baseColumnsCache.get(table);
+  const missing = names.filter((n) => !have.has(String(n).toLowerCase()));
+  if (missing.length) throw userError(`The table "${table}" has no column called "${missing.join('", "')}". The Entry form uses the column names of the views; they must be the same in the table.`);
+}
+const refOf = (key) => String(key && key[columns.acaRef] !== undefined && key[columns.acaRef] !== null ? key[columns.acaRef] : '').trim();
+const baseWhere = (ref) => ({ where: `TRIM(COALESCE(${q(columns.acaRef)}, '')) = ?`, params: [ref] });
+const mustBeShaped = (ref) => {
+  if (!REF_SHAPE.test(String(ref).trim())) throw userError(`${columns.acaRef} must look like ACAPL/016/26-27 (ACAPL / number / year-year), otherwise the project would not show in the app.`);
+};
+// Exactly one row of the table (locked until the change is saved) or an error; returns that row.
+async function oneBaseRow(db, ref) {
+  const { where, params } = baseWhere(ref);
+  const [rows] = await db.query(`SELECT * FROM ${q(baseTable())} WHERE ${where} LIMIT 3 FOR UPDATE`, params);
+  if (rows.length === 0) throw userError('That project no longer exists in the table. Load it again.');
+  if (rows.length > 1) throw userError(`More than one row of the table has ${columns.acaRef} "${ref}", so nothing was changed. Make the Job_Code_No unique first.`);
+  return rows[0];
+}
+
+async function addProjectBase(pool, year, values, who) {
+  const { entry, cols } = await tableInfo(pool, year);
+  const clean = cleanValues(cols, values, true);
+  const names = Object.keys(clean);
+  if (names.length === 0) throw userError('Fill in at least one field first.');
+  const ref = clean[columns.acaRef];
+  mustBeShaped(ref);
+  return withRefLock(baseTable(), ref, () => writing(pool, who, async (db, log) => {
+    await assertBaseColumns(db, names);
+    await checkRef(db, entry, ref, undefined, baseTable());
+    await db.query(`INSERT INTO ${q(baseTable())} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, names.map((n) => clean[n]));
+    await log({ action: 'add', year: entry.year, table: baseTable(), ref, changes: { values: clean } });
+    return { ok: true };
+  }));
+}
+
+async function updateProjectBase(pool, year, key, values, who) {
+  const { entry, cols } = await tableInfo(pool, year);
+  const clean = cleanValues(cols, values, false);
+  if (Object.keys(clean).length === 0) throw userError('There are no changes to save.');
+  const ref = refOf(key);
+  if (!ref) throw userError('This project could not be identified. Load it again and try once more.');
+  const go = () => writing(pool, who, async (db, log) => {
+    // What the page showed (the year view) decides what really changed; unchanged boxes are never written.
+    const [shown] = await db.query(`SELECT * FROM ${q(entry.table)} WHERE ${baseWhere(ref).where} LIMIT 2`, baseWhere(ref).params);
+    if (shown.length === 0) throw userError('That project no longer exists. Load it again.');
+    if (shown.length > 1) throw userError(`More than one project has ${columns.acaRef} "${ref}", so nothing was changed.`);
+    const changes = changedFields(shown[0], clean);
+    const names = Object.keys(changes);
+    if (names.length === 0) throw userError('There are no changes to save.');
+    await assertBaseColumns(db, names);
+    await oneBaseRow(db, ref); // exactly one row of the table, locked
+    if (Object.prototype.hasOwnProperty.call(changes, columns.acaRef)) {
+      mustBeShaped(changes[columns.acaRef].new);
+      await checkRef(db, entry, changes[columns.acaRef].new, baseWhere(ref), baseTable());
+    }
+    const { where, params } = baseWhere(ref);
+    await db.query(`UPDATE ${q(baseTable())} SET ${names.map((n) => q(n) + ' = ?').join(', ')} WHERE ${where} LIMIT 1`, [...names.map((n) => changes[n].new), ...params]);
+    await log({ action: 'update', year: entry.year, table: baseTable(), ref, changes });
+    return { ok: true };
+  });
+  return Object.prototype.hasOwnProperty.call(clean, columns.acaRef) ? withRefLock(baseTable(), clean[columns.acaRef], go) : go();
+}
+
+async function deleteProjectBase(pool, year, key, who) {
+  const { entry } = await tableInfo(pool, year);
+  const ref = refOf(key);
+  if (!ref) throw userError('This project could not be identified. Load it again and try once more.');
+  return writing(pool, who, async (db, log) => {
+    const old = await oneBaseRow(db, ref);
+    const { where, params } = baseWhere(ref);
+    await db.query(`DELETE FROM ${q(baseTable())} WHERE ${where} LIMIT 1`, params);
+    await log({ action: 'delete', year: entry.year, table: baseTable(), ref, changes: { deleted_row: old } });
+    return { ok: true };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -703,7 +899,8 @@ module.exports = {
   getDetails: (pool, year, acaRef) => remember('getDetails', [year, acaRef], () => getDetails(pool, year, acaRef)),
   getReport,
   getEntryColumns, loadEntry,
-  addProject: (...a) => changing(() => addProject(...a)),
-  updateProject: (...a) => changing(() => updateProject(...a)),
-  deleteProject: (...a) => changing(() => deleteProject(...a)),
+  logEvent, auditTable: () => auditTable,
+  addProject: (...a) => changing(() => (baseTable() ? addProjectBase : addProject)(...a)),
+  updateProject: (...a) => changing(() => (baseTable() ? updateProjectBase : updateProject)(...a)),
+  deleteProject: (...a) => changing(() => (baseTable() ? deleteProjectBase : deleteProject)(...a)),
 };

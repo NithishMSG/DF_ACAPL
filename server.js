@@ -8,6 +8,7 @@ const queries = require('./queries');
 const excel = require('./excel');
 const ask = require('./ask');
 const skills = require('./skills');
+const auth = require('./auth');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -133,6 +134,35 @@ app.get('/api/project', wrap(async (req, res) => {
 // 5b) API: Excel downloads (read-only, same as viewing the page).
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const today = () => new Date().toISOString().slice(0, 10);
+
+// EXPORTS ARE LOGGED (v66, changed v67): a download gets a line in the activity log, for everybody, but ONLY WHEN IT WAS SAVED.
+// The server sends the file with a header X-Export-Id and keeps the details waiting; the page calls POST /api/export/done with that
+// id after the file was really saved (not when the Save window was cancelled, and not when the download failed). Only then the
+// line is written. A person who is logged in is named; anybody else is written as "guest" (the computer address is stored too).
+const exportWho = (req) => { const u = auth.currentUser(req); return u ? { id: u.id, name: u.name, ip: req.ip } : { id: 'guest', name: 'Not logged in', ip: req.ip }; };
+const usedFilters = (f) => { // only the filters that are switched on
+  const out = {};
+  Object.entries(f || {}).forEach(([k, v]) => { if (Array.isArray(v) ? v.length : (v !== '' && v !== null && v !== undefined)) out[k] = v; });
+  return out;
+};
+const waitingExports = new Map(); // id -> { who, details, extra, at }: sent, not yet confirmed as saved
+const EXPORT_WAIT_MS = 10 * 60 * 1000; // a download that is not confirmed within 10 minutes is forgotten (never logged)
+const holdExport = (req, res, details, extra) => {
+  const now = Date.now();
+  for (const [key, w] of waitingExports) { if (now - w.at > EXPORT_WAIT_MS) waitingExports.delete(key); }
+  while (waitingExports.size >= 500) waitingExports.delete(waitingExports.keys().next().value);
+  const id = crypto.randomBytes(12).toString('hex');
+  waitingExports.set(id, { who: exportWho(req), details, extra, at: now });
+  res.set('X-Export-Id', id); // read by the page; must be set BEFORE the file is sent
+};
+app.post('/api/export/done', (req, res) => {
+  const id = req.body && typeof req.body.id === 'string' ? req.body.id : '';
+  const waiting = waitingExports.get(id);
+  waitingExports.delete(id); // one confirmation per download
+  if (!waiting || Date.now() - waiting.at > EXPORT_WAIT_MS) return res.json({ logged: false });
+  queries.logEvent(pool, waiting.who, 'export', waiting.details, waiting.extra).catch((err) => console.error('Activity log (export):', err.message));
+  res.json({ logged: true });
+});
 function sendExcel(res, buffer, fileName) {
   res.set({
     'Content-Type': XLSX_TYPE,
@@ -145,6 +175,8 @@ function sendExcel(res, buffer, fileName) {
 // The whole table with the filters the page sends (no filters = every project).
 app.post('/api/export/table', wrap(async (req, res) => {
   const data = await queries.getProjects(pool, readFilters(req.body), 100000);
+  const filters = readFilters(req.body);
+  holdExport(req, res, { what: 'table', rows: data.rows.length, filters: usedFilters(filters) });
   sendExcel(res, excel.tableWorkbook(data), `Adarsha_Projects_${today()}.xlsx`);
 }));
 
@@ -154,6 +186,7 @@ app.get('/api/export/project', wrap(async (req, res) => {
   const acaRef = typeof req.query.acaRef === 'string' ? req.query.acaRef : '';
   const rows = await queries.getDetails(pool, year, acaRef);
   if (rows.length === 0) return res.status(404).json({ error: 'That project was not found.' });
+  holdExport(req, res, { what: 'project', rows: rows.length }, { ref: acaRef, year });
   sendExcel(res, excel.projectWorkbook(rows), `${excel.safeName(acaRef)}_${excel.safeName(year)}.xlsx`);
 }));
 
@@ -189,14 +222,19 @@ app.post('/api/export/report', wrap(async (req, res) => {
   const names = (Array.isArray(body.columns) ? body.columns : []).filter((x) => typeof x === 'string');
   const sortBody = body.sort && typeof body.sort === 'object' ? { column: String(body.sort.column || ''), dir: body.sort.dir === 'asc' ? 'asc' : 'desc' } : null;
   const options = { sort: sortBody, limit: Number(body.limit) || 0, group: typeof body.group === 'string' ? body.group : '' };
-  const data = await queries.getReport(pool, readFilters(body.filters), names, 100000, options);
+  const reportFilters = readFilters(body.filters);
+  const data = await queries.getReport(pool, reportFilters, names, 100000, options);
+  holdExport(req, res, { what: 'report', columns: names, rows: data.rows.length, filters: usedFilters(reportFilters), sort: options.sort, limit: options.limit || undefined, group: options.group || undefined });
   sendExcel(res, excel.reportWorkbook(data), `Adarsha_Report_${today()}.xlsx`);
 }));
 
 // 6) LOGIN (v57). Reading and the Excel exports need no login. Everything under /api/entry (add, edit, delete)
 //    needs a signed-in ID with role "full". The IDs are in users.json; manage them with:  node add-user.js
 //    All of it is in auth.js (routes /api/login, /api/logout, /api/me, /api/lockstatus and the /api/entry guard).
-require('./auth').mount(app);
+auth.mount(app, (type, who) => {
+  queries.logEvent(pool, who, type).catch((err) => console.error('Activity log (' + type + '):', err.message)); // a login never waits for, or fails because of, the log
+});
+const whoDid = (req) => ({ id: req.user.id, name: req.user.name, ip: req.ip }); // written into the activity log with every change
 
 // 7) API for the Entry tab: add, edit and delete projects.
 const textOf = (v) => (typeof v === 'string' ? v : '');
@@ -212,17 +250,17 @@ app.get('/api/entry/load', wrap(async (req, res) => {
 
 app.post('/api/entry/add', wrap(async (req, res) => {
   const b = objectOf(req.body);
-  res.json(await queries.addProject(pool, textOf(b.year), objectOf(b.values)));
+  res.json(await queries.addProject(pool, textOf(b.year), objectOf(b.values), whoDid(req)));
 }));
 
 app.post('/api/entry/update', wrap(async (req, res) => {
   const b = objectOf(req.body);
-  res.json(await queries.updateProject(pool, textOf(b.year), objectOf(b.key), objectOf(b.values)));
+  res.json(await queries.updateProject(pool, textOf(b.year), objectOf(b.key), objectOf(b.values), whoDid(req)));
 }));
 
 app.post('/api/entry/delete', wrap(async (req, res) => {
   const b = objectOf(req.body);
-  res.json(await queries.deleteProject(pool, textOf(b.year), objectOf(b.key)));
+  res.json(await queries.deleteProject(pool, textOf(b.year), objectOf(b.key), whoDid(req)));
 }));
 
 // If anything goes wrong, answer with a short error message.

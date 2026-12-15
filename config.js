@@ -96,8 +96,12 @@ module.exports = {
   // list is not shown. Spelling is not case-sensitive. Check query 3 in create_views.sql.
   statusBars: ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'],
 
-  // ENTRY TAB: the views are READ-ONLY, so nothing can be added, changed or deleted.
-  // These lines only decide which kind of box each column gets.
+  // ENTRY TAB WRITES HERE: the real table behind the views. The year views are READ-ONLY on purpose, so Entry reads a project from
+  // its year view but adds / changes / deletes the row in this table. It must have the same column names as the views.
+  // Remove this line to go back to writing into the year tables (only works when they are not read-only views).
+  entryTable: 'sample',
+
+  // The lines below only decide which kind of box each column gets.
   // Types: 'text', 'longtext', 'money', 'number', 'date', 'choice', 'suggest'.
   entryFields: {
     'Job_Code_No':       { type: 'text' },

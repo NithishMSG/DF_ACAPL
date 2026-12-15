@@ -11,10 +11,11 @@ const express = require('express');
 const auth = require('../auth');
 
 let server; let base;
+const events = []; // what the server would write to the activity log
 test.before(async () => {
   const app = express();
   app.use(express.json());
-  auth.mount(app);
+  auth.mount(app, (type, who) => events.push({ type, ...who }));
   app.get('/api/entry/ping', (req, res) => res.json({ ok: true }));
   app.get('/api/projects', (req, res) => res.json({ rows: [] })); // reading stays open
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
@@ -51,6 +52,7 @@ test('no users.json yet: login explains how to make the first ID', async () => {
 });
 
 test('a full ID reaches Entry, /api/me knows it, logout ends it', async () => {
+  events.length = 0;
   auth.saveUsers([
     { id: 'Boss', name: 'The Boss', role: 'full', active: true, hash: auth.hashPassword('boss-pass-1') },
     { id: 'viewer1', name: 'Viewer One', role: 'viewer', active: true, hash: auth.hashPassword('view-pass-1') },
@@ -64,6 +66,8 @@ test('a full ID reaches Entry, /api/me knows it, logout ends it', async () => {
   assert.strictEqual((await call('/api/me', { token: ok.data.token })).data.user.role, 'full');
   await call('/api/logout', { token: ok.data.token, body: {} });
   assert.strictEqual((await call('/api/entry/ping', { token: ok.data.token })).status, 401);
+  assert.deepStrictEqual(events.map((e) => e.type + ':' + e.id), ['login:Boss', 'logout:Boss']); // the activity log hears about both
+  assert.ok(events.every((e) => !JSON.stringify(e).includes('pass')));
 });
 
 test('a viewer ID can log in but Entry is refused on the server (403)', async () => {
@@ -76,7 +80,9 @@ test('a viewer ID can log in but Entry is refused on the server (403)', async ()
 });
 
 test('a disabled ID cannot log in; an invented token is refused', async () => {
+  events.length = 0;
   assert.strictEqual((await login('old', 'old-pass-1')).status, 401);
+  assert.deepStrictEqual(events.map((e) => e.type + ':' + e.id), ['login_failed:old']); // a wrong try is logged with the ID typed, never the password
   assert.strictEqual((await call('/api/entry/ping', { token: 'a'.repeat(64) })).status, 401);
 });
 
