@@ -183,7 +183,6 @@ export default function CustomView({ active }) {
       </aside>
       <section className="custom-card">
         <h3>Custom report</h3>
-        <p className="entry-hint">Say which columns you want and which projects, for example: <em>customer, value and billed of Tata</em>. No columns named = the main table columns. After a report you can ask follow-up questions in the same chat, for example: <em>only completed</em>, <em>add billed</em>, <em>now for JSW</em>, <em>remove billed</em>, <em>just the first two columns</em>, <em>remove the last column</em>. You can also ask for <em>top 5 by value</em>, <em>sort by due date</em>, <em>total value per customer</em>, <em>how many projects</em> or <em>which customer has the highest value?</em></p>
         <div id="custom-chat" className="chat" role="log" aria-live="polite" ref={chat}>
           <div className="chat-msg bot">
             <p className="chat-line">Tell me which columns you want and which projects. I will make a report with just those columns. Try one of these:</p>
@@ -208,6 +207,7 @@ export default function CustomView({ active }) {
             </div>
           ))}
         </div>
+        <p className="entry-hint chat-hint">Ask for any project, column, or summary—then refine it in chat.</p>
         <form id="custom-form" className="chat-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
           <input ref={input} id="custom-input" type="text" maxLength={500} placeholder={lastReport(messages) ? 'Follow-up, for example: top 5 by value, per customer, only completed, add billed' : 'Example: incharge and unbilled value expiring next month'} aria-label="Describe the report you want" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
           <button id="custom-send" className="btn" type="submit" disabled={busy}>Send</button>

@@ -94,7 +94,7 @@ module.exports = {
 
   // The bars always shown in the Procurement Status chart. A status that is not in this
   // list is not shown. Spelling is not case-sensitive. Check query 3 in create_views.sql.
-  statusBars: ['Not set', 'Completed', 'ORDER CANCELLED', 'In progress'],
+  statusBars: ['Not set', 'Pending', 'Completed', 'ORDER CANCELLED'], // 'Pending' added and 'In progress' removed 2026-12-16: Pending is the word really used in the data (299 projects)
 
   // ENTRY TAB WRITES HERE: the real table behind the views. The year views are READ-ONLY on purpose, so Entry reads a project from
   // its year view but adds / changes / deletes the row in this table. It must have the same column names as the views.
@@ -112,7 +112,7 @@ module.exports = {
     'Billed Amt.':        { type: 'money' },
     'Un-Billed Amt.':     { type: 'money' },
     'Due Date':           { type: 'date' },
-    'Procurement Status': { type: 'choice', choices: ['Completed', 'ORDER CANCELLED', 'In progress'] },
+    'Procurement Status': { type: 'choice', choices: ['Pending', 'Completed', 'ORDER CANCELLED', 'In progress'] },
   },
 
   // Safety limit: the most rows sent to the page at once

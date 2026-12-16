@@ -1,6 +1,8 @@
-// The Login button at the right end of the header, and the small box that drops down from it.
+// The Login button at the right end of the header. Its box opens in the centre of the screen; the Log in button on the
+// Entry page shows the same form inside the Entry card instead.
 // Reading and Excel downloads need no login; only a full-access ID can use the Entry tab (the server checks this).
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { session, getJSON, postJSON } from './util';
 
 export const ROLE_TEXT = { full: 'Full access', viewer: 'Read and export' };
@@ -48,8 +50,8 @@ function LoginForm({ onUser, onClose, notice }) {
   };
   return (
     <form className="login-form" onSubmit={submit}>
+      <img className="login-logo" src="logo.png" alt="Adarsha" />
       <h3>Log in</h3>
-      <p className="login-hint">Reading and Excel downloads need no login. Log in to add, edit or delete projects.</p>
       <p className={'login-msg' + (wait || bad ? ' error' : '')} role="status">{wait ? `Too many wrong passwords. Try again in ${waitText(wait)}.` : message}</p>
       <label className="login-field">User ID
         <input ref={idBox} id="login-id" type="text" autoComplete="username" spellCheck={false} maxLength={32} disabled={wait > 0} value={userId} onChange={(e) => setUserId(e.target.value)} />
@@ -65,15 +67,26 @@ function LoginForm({ onUser, onClose, notice }) {
 export default function LoginMenu({ user, open, setOpen, notice, onUser, onLogout }) {
   const root = useRef(null);
   const button = useRef(null);
+  const pop = useRef(null);
+  const [card, setCard] = useState(null); // the Entry card, when its own Log in button was pressed
+  useEffect(() => {
+    const pick = (e) => { if (e.target.closest('#entry-login')) setCard(document.getElementById('entry-lock')); };
+    document.addEventListener('click', pick, true);
+    return () => document.removeEventListener('click', pick, true);
+  }, []);
+  useEffect(() => { if (!open) setCard(null); }, [open]);
+  const inCard = Boolean(card && card.isConnected);
   useEffect(() => {
     if (!open) return undefined;
-    const away = (e) => { if (root.current && !root.current.contains(e.target)) setOpen(false); };
+    const away = (e) => { if (![root.current, inCard ? card : pop.current].some((n) => n && n.contains(e.target))) setOpen(false); };
     const esc = (e) => { if (e.key === 'Escape') { setOpen(false); if (button.current) button.current.focus(); } };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
-  }, [open]);
+  }, [open, card, inCard]);
   const close = () => setOpen(false);
+  const cross = <button type="button" className="login-close" aria-label="Close" title="Close" onClick={close}>&times;</button>;
+  const form = <LoginForm onUser={onUser} onClose={close} notice={notice} />;
   return (
     <div className="login-wrap" ref={root}>
       <button id="login-button" ref={button} type="button" className={'login-btn' + (user ? ' signed-in' : '')} aria-haspopup="dialog" aria-expanded={open}
@@ -81,17 +94,23 @@ export default function LoginMenu({ user, open, setOpen, notice, onUser, onLogou
         <UserIcon />
         <span className="login-label">{user ? user.name : 'Log in'}</span>
       </button>
-      {open && (
-        <div className="login-pop" role="dialog" aria-label={user ? 'Your login' : 'Log in'}>
-          {user ? (
-            <div className="login-me">
-              <strong>{user.name}</strong>
-              <span className={'login-role ' + user.role}>{ROLE_TEXT[user.role] || user.role}</span>
-              <p className="login-hint">{user.role === 'full' ? 'You can use every function, including Entry.' : 'Your ID can read and export. Entry needs a full-access ID.'}</p>
-              <button id="login-logout" type="button" className="btn login-go" onClick={() => { close(); onLogout(); }}>Log out</button>
-            </div>
-          ) : <LoginForm onUser={onUser} onClose={close} notice={notice} />}
-        </div>
+      {open && inCard && createPortal(<div className="login-inline">{cross}{form}</div>, card)}
+      {open && !inCard && createPortal(
+        <div className="login-back">
+          <div className="login-pop" ref={pop} role="dialog" aria-modal="true" aria-label={user ? 'Your login' : 'Log in'}>
+            {cross}
+            {user ? (
+              <div className="login-me">
+                <img className="login-logo" src="logo.png" alt="Adarsha" />
+                <strong>{user.name}</strong>
+                <span className={'login-role ' + user.role}>{ROLE_TEXT[user.role] || user.role}</span>
+                <p className="login-hint">{user.role === 'full' ? 'You can use every function, including Entry.' : 'Your ID can read and export. Entry needs a full-access ID.'}</p>
+                <button id="login-logout" type="button" className="btn login-go" onClick={() => { close(); onLogout(); }}>Log out</button>
+              </div>
+            ) : form}
+          </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

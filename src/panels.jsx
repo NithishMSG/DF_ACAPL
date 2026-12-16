@@ -526,9 +526,40 @@ function FadeIn({ children }) {
   return <div ref={box} style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', height: '100%' }}>{children}</div>;
 }
 
+// Slide between the month tiles and the month's list. dir: 1 = forward (comes in from the right), -1 = back (from the left), 0 = no movement.
+const OUT_MS = 180;
+const IN_MS = 340;
+const canSlide = (el) => Boolean(el && el.animate) && !kit.reduceMotion();
+function Slide({ innerRef, dir, children }) {
+  useLayoutEffect(() => { // before the screen is drawn, so the new content never flashes in place first
+    const el = innerRef.current;
+    if (!dir || !canSlide(el)) return undefined;
+    const clip = el.parentElement; // the card body: hides the part that is still outside, only while moving
+    clip.style.overflow = 'hidden';
+    const move = el.animate([{ transform: `translateX(${dir * 100}%)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: IN_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    move.onfinish = () => { clip.style.overflow = ''; };
+    return () => { move.cancel(); clip.style.overflow = ''; };
+  }, []);
+  return <div ref={innerRef} style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, height: '100%' }}>{children}</div>;
+}
+
 function Months({ settings, rows }) {
   const [wanted, setWanted] = useState(null);
   const [open, setOpen] = useState(null); // { year: '2026', month: 0..11 } while one month is shown as a list
+  const body = useRef(null); // what is inside the card now (tiles or list)
+  const dir = useRef(0);
+  const leaving = useRef(false); // true while the old content slides out: more clicks are ignored
+  // Old content slides out, then the new one slides in.
+  const go = (next) => {
+    if (leaving.current) return;
+    dir.current = next ? 1 : -1;
+    const el = body.current;
+    if (!canSlide(el)) { setOpen(next); return; }
+    leaving.current = true;
+    el.parentElement.style.overflow = 'hidden';
+    const move = el.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${dir.current * -35}%)`, opacity: 0 }], { duration: OUT_MS, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+    move.onfinish = () => { leaving.current = false; el.parentElement && (el.parentElement.style.overflow = ''); setOpen(next); };
+  };
   const perYear = {};
   rows.forEach((r) => {
     if (SKIP_STATUSES.includes(tidyStatus(r[settings.statusColumn]).toLowerCase())) return;
@@ -548,11 +579,13 @@ function Months({ settings, rows }) {
       .sort((a, b) => due(a).localeCompare(due(b)) || String(a[settings.columns.acaRef]).localeCompare(String(b[settings.columns.acaRef])));
     const value = list.reduce((s, r) => s + (Number(r[settings.totalColumn]) || 0), 0);
     const back = (
-      <button type="button" className="btn btn-light" style={{ padding: '4px 10px', fontSize: 12, whiteSpace: 'nowrap' }} autoFocus onClick={() => setOpen(null)}>{'\u2190'} All months</button>
+      <button type="button" className="btn btn-light" style={{ padding: '4px 10px', fontSize: 12, whiteSpace: 'nowrap' }} autoFocus onClick={() => go(null)}>{'\u2190'} All months</button>
     );
     return (
       <Card cls="cx-expiry" icon="calendar" tone={NAVY} title={`${MONTHS[open.month]} ${open.year}`} sub={`${plural(list.length, 'PO')} expiring \u00b7 ${rupee(value)}`} right={back}>
-        {list.length ? <ProjectList settings={settings} rows={list} label="Projects expiring in this month" shaded /> : <p className="cx-empty">No POs expiring in this month.</p>}
+        <Slide key="list" innerRef={body} dir={dir.current}>
+          {list.length ? <ProjectList settings={settings} rows={list} label="Projects expiring in this month" shaded /> : <p className="cx-empty">No POs expiring in this month.</p>}
+        </Slide>
       </Card>
     );
   }
@@ -567,21 +600,23 @@ function Months({ settings, rows }) {
   );
   return (
     <Card cls="cx-expiry" icon="calendar" tone={NAVY} title="PO Expiry" sub={`${plural(total, 'PO')} in ${year || 'the year'} (completed and cancelled are not counted)`} right={select}>
-      <div id="month-list" className="cx-months">
-        {MONTHS.map((name, i) => {
-          const past = Number(year) < now.getFullYear() || (year === thisYear && i < now.getMonth());
-          const cls = 'cx-month' + (counts[i] ? ' has' : '') + (counts[i] && past ? ' past' : '') + (year === thisYear && i === now.getMonth() ? ' current' : '');
-          const show = () => { if (year) setOpen({ year, month: i }); };
-          return (
-            <div key={name} className={cls} style={{ '--fill': counts[i] / most, cursor: 'pointer' }} title={`${name}: ${plural(counts[i], 'PO')} expiring. Click to see the list`}
-              role="button" tabIndex={0} onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } }}>
-              <span className="cx-month-name">{name.slice(0, 3)}</span>
-              <span className="cx-month-count">{counts[i]}</span>
-              <i />
-            </div>
-          );
-        })}
-      </div>
+      <Slide key="tiles" innerRef={body} dir={dir.current}>
+        <div id="month-list" className="cx-months">
+          {MONTHS.map((name, i) => {
+            const past = Number(year) < now.getFullYear() || (year === thisYear && i < now.getMonth());
+            const cls = 'cx-month' + (counts[i] ? ' has' : '') + (counts[i] && past ? ' past' : '') + (year === thisYear && i === now.getMonth() ? ' current' : '');
+            const show = () => { if (year) go({ year, month: i }); };
+            return (
+              <div key={name} className={cls} style={{ '--fill': counts[i] / most, cursor: 'pointer' }} title={`${name}: ${plural(counts[i], 'PO')} expiring. Click to see the list`}
+                role="button" tabIndex={0} onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } }}>
+                <span className="cx-month-name">{name.slice(0, 3)}</span>
+                <span className="cx-month-count">{counts[i]}</span>
+                <i />
+              </div>
+            );
+          })}
+        </div>
+      </Slide>
     </Card>
   );
 }

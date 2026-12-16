@@ -2027,3 +2027,79 @@ main.view-charts .panel-status { container-type: inline-size; }
 @media (max-width: 520px) { .login-label { display: none; } .login-btn { padding: 8px 10px; } }
 /* the older header rule clipped everything that sticks out of the bar; the Login box must be able to drop below it */
 .sticky-top .top { overflow: visible !important; }
+/* =====================================================================================================================
+   v58: date and time lined up neatly. Both lines start at the same left edge, the two small icons share one column of the
+   same size, and the date, the time and the user button are all centred on the same horizontal line.
+   ===================================================================================================================== */
+.sticky-top .top-end { align-items: center; }
+.sticky-top .top-right { display: grid; grid-template-columns: 16px auto; column-gap: 8px; row-gap: 2px; align-items: center; justify-content: start; padding: 2px 0 2px 18px; text-align: left; }
+.sticky-top #clock-date, .sticky-top #clock-time { display: contents; }   /* the icon and the text become cells of the grid above */
+.sticky-top #clock-date::before, .sticky-top #clock-time::before { width: 16px; height: 16px; justify-self: center; }
+.sticky-top #clock-date, .sticky-top #clock-time { line-height: 1.25; white-space: nowrap; }
+/* ---------- Filters: hide / show (the button in the Filters heading) ---------- */
+/* v59: the slide itself is done in filters.jsx (transform only), so width and padding change in one step. */
+.page { overflow-x: clip; } /* the sliding page never makes a sideways scroll bar */
+/* The boxes keep their full width, so their text never re-wraps; they fade in when the column opens. */
+.filters > :not(.filters-title) { width: 206px; max-width: none; flex: none; opacity: 1; visibility: visible; transition: opacity 0.14s ease, visibility 0s; }
+.filters-toggle {
+  margin-left: auto; flex: none; width: 28px; height: 28px; padding: 0;
+  display: inline-grid; place-items: center;
+  background: #ffffff; color: #475569; border: 1px solid #cbd5e1; border-radius: 8px; cursor: pointer;
+}
+.filters-toggle:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.filters-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.filters-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.filters-toggle .rail { fill: currentColor; stroke: none; opacity: 0.22; transition: opacity 0.2s ease; }   /* the little left panel is shaded while the filters are showing */
+.filters-count {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--accent); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+
+/* Hidden: a thin bar with the show button, the funnel icon and the number of filters that are on. Click it anywhere to open. */
+.filters.collapsed { width: 52px; padding: 12px 6px; align-items: flex-start; overflow: hidden; cursor: pointer; }
+.filters.collapsed > :not(.filters-title) { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
+.filters.collapsed .filters-title { flex-direction: column; align-items: center; gap: 10px; width: 38px; border-bottom: 0; padding-bottom: 0; }
+.filters.collapsed .filters-name { display: none; }
+.filters.collapsed .filters-toggle { order: -1; margin-left: 0; }
+.filters.collapsed .filters-toggle .rail { opacity: 0; }
+
+/* Small screens: the filters sit across the top of the page, so the hidden bar becomes one slim row (not a 52px strip). */
+@media (max-width: 800px) {
+  .filters > :not(.filters-title) { width: auto; }
+  .filters.collapsed > :not(.filters-title) { display: none; }
+  .filters.collapsed { width: 100%; padding: 8px 12px; align-items: stretch; }
+  .filters.collapsed .filters-title { flex-direction: row; gap: 6px; }
+  .filters.collapsed .filters-name { display: inline; }
+  .filters.collapsed .filters-toggle { order: 0; margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .filters > :not(.filters-title) { transition: none; } }
+/* ---------- v60: Custom tab: the one-line description, centred just above the chat box ---------- */
+.custom-card .chat-hint { margin: 0; padding: 8px 12px 0; border-top: 1px solid #eef2f7; text-align: center; font-size: 12.5px; line-height: 1.4; color: #64748b; }
+.custom-card .chat-hint + .chat-form { border-top: 0; }
+/* ---------- v61: Entry tab "needs a login" card: icon, title and button only ---------- */
+.entry .entry-card.entry-lock {
+  max-width: 400px; margin-top: 12vh; padding: 32px 28px; text-align: center; border-radius: 14px;
+  border: 1px solid #e2e8f0; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+.entry .entry-lock .entry-hint { display: none; }
+.entry .entry-card.entry-lock h3 { flex-direction: column; justify-content: center; gap: 14px; margin: 0 0 22px; padding: 0; border: 0; font-size: 17px; line-height: 1.4; color: #1b2458; }
+.entry .entry-card.entry-lock h3::before { width: 48px; height: 48px; border-radius: 50%; background-color: #eef1f8; background-size: 22px 22px; }
+.entry .entry-card.entry-lock .btn { min-width: 160px; height: 40px; }
+.entry .entry-card.entry-lock .entry-actions { justify-content: center; margin-top: 0; }
+/* ---------- v62: login box in the centre of the screen (header button) or inside the Entry card (its own button) ---------- */
+.login-back { position: fixed; inset: 0; z-index: 250; display: flex; padding: 16px; overflow: auto; background: rgba(15, 23, 42, 0.45); }
+.login-back .login-pop { position: relative; top: auto; right: auto; margin: auto; width: 360px; max-width: 100%; padding: 30px 30px 28px; border-radius: 16px; }
+.login-logo { display: block; width: 170px; height: auto; margin: 0 auto 18px; }
+.login-pop h3, .login-inline h3 { text-align: center; margin: 0 0 16px; }
+.login-back .login-me { align-items: center; text-align: center; }
+.login-back .login-me .login-logo { margin-bottom: 8px; }
+.login-back .login-go, .login-inline .login-go { height: 42px; }
+.login-close { position: absolute; top: 8px; right: 10px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #64748b; font-size: 22px; line-height: 1; cursor: pointer; }
+.login-close:hover { background: #eef1f8; color: #232e6c; }
+/* inside the Entry card: the form takes the place of the card's icon, title and button */
+.entry .entry-card.entry-lock:has(.login-inline) { position: relative; }
+.entry .entry-card.entry-lock:has(.login-inline) > :not(.login-inline) { display: none; }
+.entry .entry-card.entry-lock .login-inline { text-align: left; }
+.entry .entry-card.entry-lock .login-inline h3 { display: block; margin: 0 0 16px; font-size: 17px; text-align: center; }
+.entry .entry-card.entry-lock .login-inline h3::before, .entry .entry-card.entry-lock .login-inline h3::after { display: none; }
+.entry .entry-card.entry-lock .login-inline .btn { width: 100%; }

@@ -103,9 +103,7 @@ function saveWithDialog(blob, suggested) {
     card.setAttribute('aria-labelledby', 'save-title');
     const title = make('h3', '', 'Save the Excel file');
     title.id = 'save-title';
-    const hint = make('p', 'save-hint', canBrowse
-      ? 'Type a new name if you like, then click Browse to choose the folder.'
-      : 'Type a new name if you like. This browser saves the file in its Downloads folder. Use Chrome or Edge if you want to browse to another folder.');
+    title.style.marginBottom = '14px'; // room between the heading line and "File name"
     const label = make('label', 'save-field', 'File name');
     const row = make('div', 'save-name-row');
     const input = make('input');
@@ -125,7 +123,7 @@ function saveWithDialog(blob, suggested) {
     [browse, quick, cancel].forEach((b) => { b.type = 'button'; });
     if (canBrowse) actions.appendChild(browse);
     actions.append(quick, cancel);
-    card.append(title, hint, label, msg, actions);
+    card.append(title, label, msg, actions);
     overlay.appendChild(card);
     document.body.appendChild(overlay);
 

@@ -90,7 +90,8 @@ function App() {
     <>
       <div className="sticky-top" ref={top}>
         <header className="top">
-          <div className="brand">
+          <div className="brand" role="button" tabIndex={0} title="Go to Projects" style={{ cursor: 'pointer' }} onClick={() => setTab('projects')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab('projects'); } }}>
             <img src="app-logo-sm.svg" alt="Adarsha logo" className="logo" width="44" height="44" />
             <div className="brand-text" style={{ marginLeft: -16 }}>{/* gap between the logo and "Insight": a number closer to 0 = wider */}
               <h2 className="page-title">Adarsha Insight</h2>

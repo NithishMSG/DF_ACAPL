@@ -1,6 +1,7 @@
 // The filter column on the left: five tick-box dropdowns, the Amount filter, the Due Date range and Reset.
 // (Rebuilt from the old app.js dropdown code; the class names are the ones style.css already styles.)
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { formatValue, titleCase } from './util';
 
 // The five dropdowns. "allText" is shown when nothing (or everything) is ticked.
@@ -12,6 +13,24 @@ export const FILTERS = [
   { key: 'segment', allText: 'All' },
   { key: 'procStatus', allText: 'All' },
 ];
+
+// The Filters column can be hidden (the button in its heading); the choice is remembered in this browser.
+const COLLAPSE_KEY = 'acapl_filters_collapsed';
+// The same effect as the PO Expiry month click: the old content slides out quickly, the new one slides in softly.
+const OUT_MS = 180; // the boxes slide out before the column closes
+const SLIDE_MS = 340; // the column and the boxes slide into place
+const SLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+function readCollapsed() {
+  try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (err) { return false; }
+}
+
+// How many filters are switched on (same rule as the chips: ticking EVERY option counts as off).
+function countActive(filters, options) {
+  let n = FILTERS.filter(({ key }) => filters[key].length && filters[key].length !== (options[key] || []).length).length;
+  if (filters.amountMin !== '' || filters.amountMax !== '') n += 1;
+  if (filters.expiryFrom || filters.expiryTo) n += 1;
+  return n;
+}
 
 // The text of one option: names and statuses in Title Case, everything else as it is.
 export function filterText(key, value) {
@@ -123,11 +142,79 @@ function MultiSelect({ filter, label, ticked, available, onChange }) {
 export default function Filters({ settings, filters, options, update, reset }) {
   const titles = filterLabels(settings);
   const money = (settings.listColumns || []).filter((c) => c.type === 'money');
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const active = countActive(filters, options);
+  const aside = useRef(null);
+  const slide = useRef(null); // the slide that is running now
+  const leaving = useRef(false); // true while the boxes slide out: more clicks are ignored
+  const boxes = () => [...aside.current.children].filter((el) => !el.classList.contains('filters-title'));
+  // The page is laid out ONCE at its final size, then the finished picture is slid into place.
+  // Only transform and clip-path move, so the table and charts are not redrawn on every frame.
+  const slideColumn = () => {
+    const next = !collapsed;
+    const panel = aside.current;
+    const main = panel.parentElement.querySelector(':scope > main');
+    const still = !main || !panel.animate
+      || window.matchMedia('(max-width: 800px), (prefers-reduced-motion: reduce)').matches;
+    const from = still ? 0 : main.getBoundingClientRect().left; // where it is on screen now (even mid-slide)
+    const fullWidth = slide.current ? slide.current.fullWidth : panel.offsetWidth;
+    if (slide.current) slide.current.stop();
+    flushSync(() => setCollapsed(next)); // the new layout is in place at once
+    try { localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0'); } catch (err) { /* not remembered, still works */ }
+    if (still) return;
+
+    // Showing: the boxes come in from the left while the column opens.
+    if (!next) boxes().forEach((el) => el.animate([{ transform: 'translateX(-100%)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: SLIDE_MS, easing: SLIDE_EASE }));
+    const move = from - main.getBoundingClientRect().left;
+    const openWidth = next ? fullWidth : panel.offsetWidth;
+    const barWidth = next ? panel.offsetWidth : openWidth - Math.abs(move);
+    const extra = next ? openWidth - barWidth : 0;
+    // Hiding: keep the panel drawn wide (without taking more room) while it slides away.
+    if (next) { panel.style.width = openWidth + 'px'; panel.style.marginRight = -extra + 'px'; }
+    const clip = (hidden) => `inset(0 ${Math.max(0, hidden)}px 0 0 round 12px)`;
+    const timing = { duration: SLIDE_MS, easing: SLIDE_EASE, fill: 'forwards' };
+    const moves = [
+      main.animate([{ transform: `translateX(${move}px)` }, { transform: 'translateX(0)' }], timing),
+      panel.animate([{ clipPath: clip(next ? extra - move : -move) }, { clipPath: clip(extra) }], timing),
+    ];
+    const stop = () => {
+      moves.forEach((m) => m.cancel());
+      panel.style.width = '';
+      panel.style.marginRight = '';
+      slide.current = null;
+    };
+    slide.current = { stop, fullWidth: openWidth };
+    moves[0].onfinish = stop;
+  };
+  const toggle = () => {
+    if (leaving.current) return;
+    const panel = aside.current;
+    if (collapsed || !panel.animate || window.matchMedia('(max-width: 800px), (prefers-reduced-motion: reduce)').matches) { slideColumn(); return; }
+    // Hiding: first the boxes slide out to the left, then the column closes.
+    if (slide.current) slide.current.stop();
+    leaving.current = true;
+    panel.style.clipPath = 'inset(0 round 12px)'; // nothing is drawn outside the panel while the boxes move
+    const out = boxes().map((el) => el.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-35%)', opacity: 0 }], { duration: OUT_MS, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
+    out[0].onfinish = () => {
+      leaving.current = false;
+      panel.style.clipPath = '';
+      slideColumn(); // the hidden style takes over before the slide-out is removed, so nothing flashes back
+      out.forEach((m) => m.cancel());
+    };
+  };
+  const toggleText = collapsed ? 'Show filters' : 'Hide filters';
+  // While hidden, clicking anywhere on the thin bar (not only the small button) shows the filters again.
+  const barClick = (e) => { if (collapsed && !e.target.closest('button')) toggle(); };
+  // Hidden = only a thin bar is left; the boxes below stay mounted (just not shown), so nothing ticked or typed is lost.
   return (
-    <aside className="filters" aria-label="Filters">
+    <aside ref={aside} className={'filters' + (collapsed ? ' collapsed' : '')} aria-label="Filters" onClick={barClick}>
       <h2 className="filters-title">
         <svg className="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z" /></svg>
-        <span>Filters</span>
+        <span className="filters-name">Filters</span>
+        {collapsed && active > 0 && <span className="filters-count" title={active + (active === 1 ? ' filter is on' : ' filters are on')}>{active}</span>}
+        <button type="button" className="filters-toggle" aria-expanded={!collapsed} aria-label={toggleText} title={toggleText} onClick={toggle}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path className="rail" d="M5 4h4v16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" /><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
+        </button>
       </h2>
       {FILTERS.map((f) => (
         <MultiSelect key={f.key} filter={f} label={titles[f.key]} ticked={filters[f.key]} available={options[f.key] || []} onChange={(v) => update({ [f.key]: v })} />
