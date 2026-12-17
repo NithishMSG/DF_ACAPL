@@ -2102,4 +2102,33 @@ main.view-charts .panel-status { container-type: inline-size; }
 .entry .entry-card.entry-lock .login-inline { text-align: left; }
 .entry .entry-card.entry-lock .login-inline h3 { display: block; margin: 0 0 16px; font-size: 17px; text-align: center; }
 .entry .entry-card.entry-lock .login-inline h3::before, .entry .entry-card.entry-lock .login-inline h3::after { display: none; }
-.entry .entry-card.entry-lock .login-inline .btn { width: 100%; }
+.entry .entry-card.entry-lock .login-inline .btn { width: 100%; }/* ---------- v96: Admin button (header, beside the date and time) and the Admin screen ---------- */
+.admin-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid rgba(35, 46, 108, 0.35); background: #ffffff; color: #232e6c; font: 600 13.5px var(--sans); cursor: pointer; }
+.admin-btn:hover { background: #eef1f8; }
+.admin-btn:focus-visible { outline: 2px solid #ee7d12; outline-offset: 2px; }
+.admin-btn.active { background: #232e6c; border-color: #232e6c; color: #ffffff; }
+.admin-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 800px) { .admin-btn span { display: none; } .admin-btn { padding: 0 9px; } }
+.login-role.admin { background: #fff7ed; color: #9a3412; }
+.entry.admin-view { overflow-y: auto; }
+.admin-new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.admin-new .entry-field { flex: 1 1 160px; }
+.admin-new .btn { height: 36px; }
+.admin-scroll { overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.admin-table th { text-align: left; padding: 8px 10px; font-size: 12px; color: #475569; border-bottom: 2px solid #e2e8f0; }
+.admin-table td { padding: 7px 10px; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
+.admin-table tr.off td { background: #f8fafc; color: #94a3b8; }
+.admin-table select { padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; background: #fff; }
+.admin-state { padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #f1f5f9; color: #64748b; }
+.admin-state.on { background: #dcfce7; color: #166534; }
+.admin-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.admin-ask .btn { padding: 5px 10px; font-size: 12px; }
+.admin-ask input { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; width: 170px; }
+#admin-msg:empty { display: none; }
+#admin-msg.error { color: #b91c1c; font-weight: 600; }
+@media (max-width: 520px) { .sticky-top .top-end:has(.admin-btn) .top-right { display: none; } }
+.entry.admin-view .entry-card h3::before { display: none; }
+.admin-view .admin-table { min-width: 720px; }
+.admin-view .admin-table th { color: #ffffff; }
+.admin-view .admin-table td { overflow: visible; max-width: none; white-space: nowrap; }

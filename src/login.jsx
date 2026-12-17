@@ -3,9 +3,9 @@
 // Reading and Excel downloads need no login; only a full-access ID can use the Entry tab (the server checks this).
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { session, getJSON, postJSON } from './util';
+import { session, getJSON, postJSON, canWrite } from './util';
 
-export const ROLE_TEXT = { full: 'Full access', viewer: 'Read and export' };
+export const ROLE_TEXT = { admin: 'Admin', full: 'Full access', viewer: 'Read and export' };
 const waitText = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} sec` : `${s} sec`);
 
 const UserIcon = () => (
@@ -104,7 +104,7 @@ export default function LoginMenu({ user, open, setOpen, notice, onUser, onLogou
                 <img className="login-logo" src="logo.png" alt="Adarsha" />
                 <strong>{user.name}</strong>
                 <span className={'login-role ' + user.role}>{ROLE_TEXT[user.role] || user.role}</span>
-                <p className="login-hint">{user.role === 'full' ? 'You can use every function, including Entry.' : 'Your ID can read and export. Entry needs a full-access ID.'}</p>
+                <p className="login-hint">{user.role === 'admin' ? 'You can use every function, including Entry and Admin.' : canWrite(user) ? 'You can use every function, including Entry.' : 'Your ID can read and export. Entry needs a full-access ID.'}</p>
                 <button id="login-logout" type="button" className="btn login-go" onClick={() => { close(); onLogout(); }}>Log out</button>
               </div>
             ) : form}

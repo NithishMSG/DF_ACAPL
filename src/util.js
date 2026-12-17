@@ -9,6 +9,9 @@ export const session = {
   set(token) { session.token = token || ''; try { if (token) sessionStorage.setItem(TOKEN_KEY, token); else sessionStorage.removeItem(TOKEN_KEY); } catch (err) { /* works without it, only a reload logs out */ } },
 };
 
+// May this person add / edit / delete projects? (The server checks it again.)
+export const canWrite = (user) => Boolean(user && (user.role === 'full' || user.role === 'admin'));
+
 export async function request(url, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (session.token) headers['X-Entry-Token'] = session.token;

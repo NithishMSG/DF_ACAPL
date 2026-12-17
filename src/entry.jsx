@@ -3,7 +3,7 @@
 // SAFETY RULE: while a project is open, "loaded" remembers its year, ACA Ref No and row key TOGETHER.
 // Update and Delete only ever use "loaded". If the find box shows a different ref, both buttons are switched off.
 import { useEffect, useRef, useState } from 'react';
-import { getJSON, postJSON, inr, prettyLabel, titleCase, plain } from './util';
+import { getJSON, postJSON, inr, prettyLabel, titleCase, plain, canWrite } from './util';
 import { filterLabels } from './filters';
 
 // Shown instead of the form when nobody (or only a read-and-export ID) is logged in. The login itself is the button in the header.
@@ -298,7 +298,7 @@ export default function EntryView({ settings, active, user, notice, onLogin, onL
   return (
     <div className={'entry' + (active ? '' : ' hidden')} id="entry-view">
       {/* Without a full-access login the form is removed completely, so nothing typed stays on screen */}
-      {user && user.role === 'full'
+      {canWrite(user)
         ? <Form settings={settings} onLock={lockNow} onChanged={onChanged} pending={pending} onPendingDone={onPendingDone} />
         : <LoginNeeded user={user} notice={notice} onLogin={onLogin} />}
     </div>

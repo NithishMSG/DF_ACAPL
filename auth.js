@@ -1,6 +1,7 @@
 // Login for the Data Filtering app.
 //  - Everybody can READ and EXPORT without logging in.
-//  - Only a signed-in ID with role "full" can use the Entry tab (add, edit, delete).
+//  - Only a signed-in ID with role "full" or "admin" can use the Entry tab (add, edit, delete).
+//  - Only role "admin" can use the Admin tab (create and manage IDs, see admin.js).
 //  - IDs live in users.json (next to server.js). Add / change them with:  node add-user.js
 // The password is never stored: only a scrypt hash of it (Node's built-in crypto, no extra package).
 const fs = require('fs');
@@ -12,7 +13,8 @@ const SESSION_MS = 30 * 60 * 1000;      // a signed-in person is logged out afte
 const MAX_TRIES = 4;                    // wrong passwords allowed in a row
 const BLOCK_MS = 60 * 1000;             // then this computer is blocked for 60 seconds
 const LONG_BLOCK_MS = 30 * 60 * 1000;   // a wrong password AFTER that first block: blocked for 30 minutes
-const ROLES = ['full', 'viewer'];       // full = everything; viewer = read and export (same as not logging in)
+const ROLES = ['admin', 'full', 'viewer']; // admin = full + manage IDs; full = add / edit / delete projects; viewer = read and export
+const canWrite = (role) => role === 'admin' || role === 'full';
 
 // ---------- password hashes ----------
 function hashPassword(password) {
@@ -44,8 +46,10 @@ function loadUsers() {
   return cache.users;
 }
 const findUser = (id) => loadUsers().find((u) => String(u.id).toLowerCase() === String(id || '').trim().toLowerCase());
-function saveUsers(users) {
-  fs.writeFileSync(USERS_FILE, JSON.stringify({ users }, null, 2) + '\n', { mode: 0o600 });
+function saveUsers(users) { // written to a temporary file first, so a crash can never leave half a users.json
+  const temp = USERS_FILE + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify({ users }, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(temp, USERS_FILE);
   cache = { mtime: -1, users: [] };
 }
 const publicUser = (u) => ({ id: u.id, name: u.name || u.id, role: u.role });
@@ -69,6 +73,12 @@ function whoIs(req) {
   if (now - s.last > SESSION_MS || !user || user.active === false) { sessions.delete(token); return null; }
   s.last = now;
   return publicUser(user);
+}
+
+// Logs an ID out everywhere (after its password was changed). keepToken = the one session that may stay.
+function endSessions(id, keepToken) {
+  const want = String(id).toLowerCase();
+  for (const [token, s] of sessions) { if (token !== keepToken && String(s.id).toLowerCase() === want) sessions.delete(token); }
 }
 
 // onEvent(type, { id, name, ip }) is called for 'login', 'login_failed' and 'logout' (the server writes them to the activity log).
@@ -133,15 +143,15 @@ function mount(app, onEvent) {
     res.json({ ok: true });
   });
 
-  // Everything under /api/entry (add, edit, delete) needs a signed-in ID with role "full".
+  // Everything under /api/entry (add, edit, delete) needs a signed-in ID with role "full" or "admin".
   // This is checked HERE, on the server; hiding buttons in the page is only a convenience.
   app.use('/api/entry', (req, res, next) => {
     const user = whoIs(req);
     if (!user) return res.status(401).json({ error: 'Please log in with a full-access ID to use Entry.', locked: true });
     req.user = user; // the routes below write this person into the activity log
-    if (user.role !== 'full') return res.status(403).json({ error: 'Your ID can read and export only. Log in with a full-access ID to add, edit or delete.' });
+    if (!canWrite(user.role)) return res.status(403).json({ error: 'Your ID can read and export only. Log in with a full-access ID to add, edit or delete.' });
     next();
   });
 }
 
-module.exports = { mount, currentUser: whoIs, hashPassword, checkPassword, loadUsers, saveUsers, findUser, USERS_FILE, ROLES, SESSION_MS };
+module.exports = { mount, currentUser: whoIs, hashPassword, checkPassword, loadUsers, saveUsers, findUser, endSessions, canWrite, USERS_FILE, ROLES, SESSION_MS };

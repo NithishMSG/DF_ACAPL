@@ -9,6 +9,7 @@ const excel = require('./excel');
 const ask = require('./ask');
 const skills = require('./skills');
 const auth = require('./auth');
+const admin = require('./admin');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -235,6 +236,11 @@ auth.mount(app, (type, who) => {
   queries.logEvent(pool, who, type).catch((err) => console.error('Activity log (' + type + '):', err.message)); // a login never waits for, or fails because of, the log
 });
 const whoDid = (req) => ({ id: req.user.id, name: req.user.name, ip: req.ip }); // written into the activity log with every change
+
+// 6b) ADMIN tab: create and manage the login IDs (role "admin" only; see admin.js). Every change is written to the activity log.
+admin.mount(app, (action, who, details) => {
+  queries.logEvent(pool, who, action, details).catch((err) => console.error('Activity log (' + action + '):', err.message));
+});
 
 // 7) API for the Entry tab: add, edit and delete projects.
 const textOf = (v) => (typeof v === 'string' ? v : '');

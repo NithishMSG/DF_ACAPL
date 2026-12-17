@@ -1,11 +1,12 @@
 // The starting point of the React app: header, tabs, and the three screens.
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getJSON, postJSON, session } from './util';
+import { getJSON, postJSON, session, canWrite } from './util';
 import LoginMenu from './login';
 import ProjectsView from './projects';
 import EntryView from './entry';
 import CustomView from './custom';
+import AdminView from './admin';
 import { setupHoverTips } from './hovertip';
 
 // Its own component, so the ticking clock redraws only itself.
@@ -42,7 +43,8 @@ function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [notice, setNotice] = useState(''); // why the login ended ("no activity for a while")
   const top = useRef(null);
-  const canEdit = Boolean(user && user.role === 'full');
+  const canEdit = canWrite(user);
+  const isAdmin = Boolean(user && user.role === 'admin'); // shows the Admin button; the server checks the role again
 
   useEffect(() => {
     getJSON('/api/config').then(setSettings).catch((err) => setProblem('Could not reach the server: ' + err.message));
@@ -61,12 +63,14 @@ function App() {
   // Opening the Entry tab checks that the login is still good (ID disabled, server restarted, 30 minutes unused),
   // so a person is not surprised only when pressing Save.
   useEffect(() => {
-    if (tab !== 'entry' || !session.token) return;
+    if ((tab !== 'entry' && tab !== 'admin') || !session.token) return;
     getJSON('/api/me').then((d) => {
       if (d.user) setUser(d.user);
       else if (session.onLocked) session.onLocked('You were logged out (no activity for a while). Please log in again.');
     }).catch(() => {});
   }, [tab]);
+  // Logged out, or no longer an admin: leave the Admin screen.
+  useEffect(() => { if (tab === 'admin' && !isAdmin) setTab('projects'); }, [tab, isAdmin]);
   const onUser = useCallback((u) => { setUser(u); setNotice(''); }, []);
   const logout = useCallback(async () => {
     try { await postJSON('/api/logout', {}); } catch (err) { /* logging out of this page is what matters */ }
@@ -105,6 +109,12 @@ function App() {
             </div>
           </nav>
           <div className="top-end">
+            {isAdmin && (
+              <button id="admin-button" type="button" className={'admin-btn' + (tab === 'admin' ? ' active' : '')} aria-pressed={tab === 'admin'} title="Create and manage users" onClick={() => setTab('admin')}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></svg>
+                <span>Admin</span>
+              </button>
+            )}
             <Clock />
             <LoginMenu user={user} open={loginOpen} setOpen={setLoginOpen} notice={notice} onUser={onUser} onLogout={logout} />
           </div>
@@ -117,6 +127,8 @@ function App() {
           <ProjectsView settings={settings} active={tab === 'projects' || tab === 'charts'} view={tab === 'charts' ? 'charts' : 'projects'} dataVersion={dataVersion} onEdit={edit} canEdit={canEdit} />
           <EntryView settings={settings} active={tab === 'entry'} user={user} notice={notice} onLogin={() => setLoginOpen(true)} onLogout={logout} onChanged={changed} pending={pendingEdit} onPendingDone={pendingDone} />
           <CustomView active={tab === 'custom'} />
+          {/* built only while it is open, so the list is always fresh and nothing typed stays behind */}
+          {isAdmin && tab === 'admin' && <AdminView me={user} />}
         </>
       )}
     </>

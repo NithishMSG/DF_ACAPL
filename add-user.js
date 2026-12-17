@@ -1,11 +1,12 @@
 // Manages the login IDs of the Data Filtering app (file: users.json, next to server.js).
-//   node add-user.js add <id> [--name "Full Name"] [--role full|viewer]   new ID (asks for the password twice)
+//   node add-user.js add <id> [--name "Full Name"] [--role admin|full|viewer]   new ID (asks for the password twice)
 //   node add-user.js passwd <id>        new password for an ID
+//   node add-user.js role <id> <admin|full|viewer>   change the level (use this to make the FIRST admin)
 //   node add-user.js disable <id>       the ID can no longer log in (stops working at once, even if logged in)
 //   node add-user.js enable <id>
 //   node add-user.js remove <id>
 //   node add-user.js list
-// role "full" = everything (Entry: add, edit, delete). role "viewer" = read and export only.
+// role "admin" = full + the Admin tab (manage IDs). "full" = Entry (add, edit, delete). "viewer" = read and export only.
 // No restart of the server is needed: it notices the changed file.
 const readline = require('readline');
 const auth = require('./auth');
@@ -47,11 +48,11 @@ async function main() {
     users.forEach((u) => console.log(`${u.id.padEnd(16)} ${(u.role || '').padEnd(7)} ${u.active === false ? 'DISABLED' : 'active  '} ${u.name || ''}`));
     return;
   }
-  if (!rawId || !/^[A-Za-z0-9._-]{2,32}$/.test(rawId)) throw new Error('Usage: node add-user.js add|passwd|disable|enable|remove|list <id>   (the ID: 2 to 32 letters, digits, . _ -)');
+  if (!rawId || !/^[A-Za-z0-9._-]{2,32}$/.test(rawId)) throw new Error('Usage: node add-user.js add|passwd|role|disable|enable|remove|list <id>   (the ID: 2 to 32 letters, digits, . _ -)');
   if (command === 'add') {
     if (find()) throw new Error(`The ID "${rawId}" already exists. To change its password: node add-user.js passwd ${rawId}`);
     const role = option(rest, 'role') || 'full';
-    if (!auth.ROLES.includes(role)) throw new Error('The role must be full or viewer.');
+    if (!auth.ROLES.includes(role)) throw new Error('The role must be admin, full or viewer.');
     users.push({ id: rawId, name: option(rest, 'name') || rawId, role, active: true, hash: auth.hashPassword(await newPassword()) });
     auth.saveUsers(users);
     console.log(`Done. "${rawId}" can log in now (role: ${role}).`);
@@ -60,6 +61,13 @@ async function main() {
     u.hash = auth.hashPassword(await newPassword());
     auth.saveUsers(users);
     console.log(`Password of "${u.id}" changed.`);
+  } else if (command === 'role') {
+    const u = needUser();
+    const role = String(rest[0] || '').toLowerCase();
+    if (!auth.ROLES.includes(role)) throw new Error(`Usage: node add-user.js role ${u.id} admin   (or full, or viewer)`);
+    u.role = role;
+    auth.saveUsers(users);
+    console.log(`"${u.id}" now has the role: ${role}.`);
   } else if (command === 'disable' || command === 'enable') {
     const u = needUser();
     u.active = command === 'enable';
@@ -70,7 +78,7 @@ async function main() {
     auth.saveUsers(users.filter((x) => x !== u));
     console.log(`"${u.id}" removed.`);
   } else {
-    throw new Error('Unknown command. Use: add, passwd, disable, enable, remove or list.');
+    throw new Error('Unknown command. Use: add, passwd, role, disable, enable, remove or list.');
   }
 }
 main().then(() => reader.close()).catch((err) => { console.error('\n' + err.message); process.exit(1); });
