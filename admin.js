@@ -80,9 +80,10 @@ function mount(app, onChange) {
   app.post('/api/admin/password', route((req, b) => {
     const users = copy();
     const u = find(users, text(b.id));
+    if (isMe(req, u)) refuse('To change your own password use "Change password" in the login menu (it asks for the old one).');
     u.hash = auth.hashPassword(checkPassword(b.password));
     auth.saveUsers(users);
-    auth.endSessions(u.id, req.get('x-entry-token')); // that person must log in again with the new password
+    auth.endSessions(u.id); // that person must log in again with the new password
     tell('user_password', req, { user: u.id });
   }));
 

@@ -19,6 +19,7 @@ function LoginForm({ onUser, onClose, notice }) {
   const [bad, setBad] = useState(Boolean(notice));
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false); // the change-password screen of the login box
   const idBox = useRef(null);
   useEffect(() => { if (idBox.current) idBox.current.focus(); }, []);
   useEffect(() => { // still blocked after a page reload?
@@ -48,6 +49,9 @@ function LoginForm({ onUser, onClose, notice }) {
     }
     setBusy(false);
   };
+  if (changing) {
+    return <ChangePassword onBack={() => setChanging(false)} onDone={() => { setChanging(false); setMessage('Password changed. Log in with the new password.'); setBad(false); }} />;
+  }
   return (
     <form className="login-form" onSubmit={submit}>
       <img className="login-logo" src="logo.png" alt="Adarsha" />
@@ -60,7 +64,59 @@ function LoginForm({ onUser, onClose, notice }) {
         <input id="login-password" type="password" autoComplete="current-password" maxLength={200} disabled={wait > 0} value={password} onChange={(e) => setPassword(e.target.value)} />
       </label>
       <button id="login-submit" className="btn login-go" type="submit" disabled={busy || wait > 0}>{busy ? 'Checking...' : 'Log in'}</button>
+      <button id="login-change" type="button" className="btn btn-light login-go login-second login-change" onClick={() => setChanging(true)}>Change password</button>
     </form>
+  );
+}
+
+// The change-password form. Logged in (user given): old + new password. On the login box: the user ID is asked too.
+function ChangePassword({ user, onBack, onDone }) {
+  const [f, setF] = useState({ userId: '', oldPassword: '', newPassword: '', again: '' });
+  const [message, setMessage] = useState({ text: '' });
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (f.newPassword !== f.again) { setMessage({ text: 'The two new passwords are not the same.', bad: true }); return; }
+    setBusy(true);
+    try {
+      await postJSON('/api/password', { userId: f.userId.trim(), oldPassword: f.oldPassword, newPassword: f.newPassword });
+      onDone();
+    } catch (err) { setMessage({ text: err.message, bad: true }); setBusy(false); }
+  };
+  const box = (key, label, type, auto, focus) => (
+    <label className="login-field">{label}
+      <input id={'password-' + key} type={type} autoComplete={auto} spellCheck={false} maxLength={key === 'userId' ? 32 : 200} required autoFocus={focus} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} />
+    </label>
+  );
+  return (
+    <form className="login-form" onSubmit={submit}>
+      <h3>Change password</h3>
+      <p className={'login-msg' + (message.bad ? ' error' : '')} role="status">{message.text}</p>
+      {!user && box('userId', 'User ID', 'text', 'username', true)}
+      {box('oldPassword', 'Old password', 'password', 'current-password', Boolean(user))}
+      {box('newPassword', 'New password (at least 8 characters)', 'password', 'new-password')}
+      {box('again', 'Type the new password again', 'password', 'new-password')}
+      <button id="password-save" className="btn login-go" type="submit" disabled={busy}>{busy ? 'Checking...' : 'Change password'}</button>
+      <button type="button" className="btn btn-light login-go login-second" onClick={onBack}>Back</button>
+    </form>
+  );
+}
+
+// The logged-in box: who you are, and the change-password screen. It starts on the first page each time it is opened.
+function Account({ user, onLogout }) {
+  const [changing, setChanging] = useState(false);
+  const [done, setDone] = useState('');
+  if (changing) return <ChangePassword user={user} onBack={() => setChanging(false)} onDone={() => { setDone('Your password was changed.'); setChanging(false); }} />;
+  return (
+    <div className="login-me">
+      <img className="login-logo" src="logo.png" alt="Adarsha" />
+      <strong>{user.name}</strong>
+      <span className={'login-role ' + user.role}>{ROLE_TEXT[user.role] || user.role}</span>
+      <p className="login-hint">{user.role === 'admin' ? 'You can use every function, including Entry and Admin.' : canWrite(user) ? 'You can use every function, including Entry.' : 'Your ID can read and export. Entry needs a full-access ID.'}</p>
+      <p className="login-msg" role="status">{done}</p>
+      <button id="login-password-change" type="button" className="btn btn-light login-go login-second" onClick={() => { setDone(''); setChanging(true); }}>Change password</button>
+      <button id="login-logout" type="button" className="btn login-go" onClick={onLogout}>Log out</button>
+    </div>
   );
 }
 
@@ -99,15 +155,7 @@ export default function LoginMenu({ user, open, setOpen, notice, onUser, onLogou
         <div className="login-back">
           <div className="login-pop" ref={pop} role="dialog" aria-modal="true" aria-label={user ? 'Your login' : 'Log in'}>
             {cross}
-            {user ? (
-              <div className="login-me">
-                <img className="login-logo" src="logo.png" alt="Adarsha" />
-                <strong>{user.name}</strong>
-                <span className={'login-role ' + user.role}>{ROLE_TEXT[user.role] || user.role}</span>
-                <p className="login-hint">{user.role === 'admin' ? 'You can use every function, including Entry and Admin.' : canWrite(user) ? 'You can use every function, including Entry.' : 'Your ID can read and export. Entry needs a full-access ID.'}</p>
-                <button id="login-logout" type="button" className="btn login-go" onClick={() => { close(); onLogout(); }}>Log out</button>
-              </div>
-            ) : form}
+            {user ? <Account user={user} onLogout={() => { close(); onLogout(); }} /> : form}
           </div>
         </div>,
         document.body,

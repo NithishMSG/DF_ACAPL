@@ -57,6 +57,7 @@ const publicUser = (u) => ({ id: u.id, name: u.name || u.id, role: u.role });
 // ---------- sessions and the wrong-password counter (in memory: a restart clears both) ----------
 const sessions = new Map();   // secret code -> { id, last }
 const attempts = new Map();   // computer address -> { count, until, last, strikes }
+const wrongOld = new Map();   // ID -> { count, until }: wrong OLD passwords on the change-password screen
 
 function waitText(seconds) {
   if (seconds < 120) return `${seconds} second${seconds === 1 ? '' : 's'}`;
@@ -81,7 +82,7 @@ function endSessions(id, keepToken) {
   for (const [token, s] of sessions) { if (token !== keepToken && String(s.id).toLowerCase() === want) sessions.delete(token); }
 }
 
-// onEvent(type, { id, name, ip }) is called for 'login', 'login_failed' and 'logout' (the server writes them to the activity log).
+// onEvent(type, { id, name, ip }) is called for 'login', 'login_failed', 'logout', 'password_change' and 'password_failed' (the server writes them to the activity log).
 function mount(app, onEvent) {
   const tell = (type, who) => { try { if (onEvent) onEvent(type, who); } catch (err) { /* the log never blocks a login */ } };
   app.post('/api/login', (req, res) => {
@@ -140,6 +141,37 @@ function mount(app, onEvent) {
     const was = whoIs(req);
     if (was) tell('logout', { id: was.id, name: was.name, ip: req.ip });
     sessions.delete(req.get('x-entry-token') || '');
+    res.json({ ok: true });
+  });
+
+  // CHANGE MY PASSWORD: needs a login AND the old password. 4 wrong old passwords block the change for 30 minutes,
+  // so somebody who finds an unlocked PC cannot keep guessing.
+  app.post('/api/password', (req, res) => {
+    const me = whoIs(req);
+    if (!me) return res.status(401).json({ error: 'Please log in again.', locked: true });
+    const who = { id: me.id, name: me.name, ip: req.ip };
+    const now = Date.now();
+    const key = me.id.toLowerCase();
+    const record = wrongOld.get(key) || { count: 0, until: 0 };
+    if (record.until > now) return res.status(429).json({ error: `Too many wrong old passwords. Try again in ${waitText(Math.ceil((record.until - now) / 1000))}.` });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const oldPassword = typeof body.oldPassword === 'string' ? body.oldPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const user = findUser(me.id);
+    if (!checkPassword(oldPassword, user.hash)) {
+      tell('password_failed', who);
+      record.count += 1;
+      if (record.count >= MAX_TRIES) { record.count = 0; record.until = now + LONG_BLOCK_MS; }
+      wrongOld.set(key, record);
+      const left = MAX_TRIES - record.count;
+      return res.status(400).json({ error: record.until > now ? 'The old password is wrong. Password change is blocked for 30 minutes.' : `The old password is wrong. ${left} attempt${left === 1 ? '' : 's'} left.` });
+    }
+    wrongOld.delete(key);
+    if (newPassword.length < 8 || newPassword.length > 200) return res.status(400).json({ error: 'The new password must have 8 to 200 characters.' });
+    if (newPassword === oldPassword) return res.status(400).json({ error: 'The new password must be different from the old one.' });
+    saveUsers(loadUsers().map((u) => (u.id === user.id ? { ...u, hash: hashPassword(newPassword) } : u)));
+    endSessions(user.id, req.get('x-entry-token')); // logged out everywhere else
+    tell('password_change', who);
     res.json({ ok: true });
   });
 

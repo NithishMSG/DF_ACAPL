@@ -88,7 +88,8 @@ export default function AdminView({ me }) {
                         </div>
                       ) : (
                         <div className="admin-ask">
-                          <button type="button" className="btn btn-light" disabled={busy} onClick={() => { setPassword(''); setAsk({ kind: 'password', id: u.id }); }}>Reset password</button>
+                          {!u.me && <button type="button" className="btn btn-light" disabled={busy} onClick={() => { setPassword(''); setAsk({ kind: 'password', id: u.id }); }}>Reset password</button>}
+                          {u.me && <small>Change your password from your name button</small>}
                           {!u.me && <button type="button" className="btn btn-light" disabled={busy} onClick={() => send('/api/admin/update', { id: u.id, active: !u.active }, `"${u.id}" is now ${u.active ? 'disabled' : 'active'}.`)}>{u.active ? 'Disable' : 'Enable'}</button>}
                           {!u.me && <button type="button" className="btn btn-delete" disabled={busy} onClick={() => { setPassword(''); setAsk({ kind: 'remove', id: u.id }); }}>Remove</button>}
                         </div>

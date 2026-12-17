@@ -75,11 +75,11 @@ test('a new password or disabling logs that person out; enabling lets them back'
   assert.strictEqual(auth.findUser('worker').active, true);
 });
 
-test('an admin cannot lock himself out, but can change his own password and stays logged in', async () => {
+test('an admin cannot lock himself out, or reset his own password without the old one', async () => {
   assert.strictEqual((await post('update', { id: 'boss', role: 'viewer' })).status, 400);
   assert.strictEqual((await post('update', { id: 'boss', active: false })).status, 400);
   assert.strictEqual((await post('remove', { id: 'BOSS' })).status, 400);
-  assert.strictEqual((await post('password', { id: 'boss', password: 'boss-pass-2' })).status, 200);
+  assert.strictEqual((await post('password', { id: 'boss', password: 'boss-pass-2' })).status, 400);
   assert.strictEqual((await call('/api/admin/users', { token: boss })).status, 200);
 });
 
