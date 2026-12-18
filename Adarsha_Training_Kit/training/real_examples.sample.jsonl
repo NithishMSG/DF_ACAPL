@@ -1,4 +1,0 @@
-{"question":"customer and billed of tata completed expiring next month","today":"2026-12-08","form":{"columns":["customer","billed"],"customers":["tata"],"statuses":["completed"],"due_from":"2027-01-01","due_to":"2027-01-31"}}
-{"question":"top 5 managers by total value","form":{"columns":["manager","value"],"group_by":"manager","sort_by":"value","sort_desc":true,"top":5}}
-{"question":"all projects except shrikanth for fy 2026-27","form":{"years":["2026-27"],"exclude":["shrikanth"]}}
-{"question":"only completed ones","context":"Columns: Customer Name, Order Amt. | Customer Name: tata","form":{"columns":["customer","value"],"customers":["tata"],"statuses":["completed"]}}

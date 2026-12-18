@@ -165,7 +165,7 @@ test.describe('projects tab', () => {
   });
   test('clicking a row opens the PO details box', async ({ page }) => {
     await page.locator(PAGE.tableRows).first().click();
-    await expect(page.getByText(/PO Details/i).first()).toBeVisible();
+    await expect(page.locator('.details')).toBeVisible();
   });
   const projectsDownload = (page) => page.getByRole('button', { name: /download/i }).first().click();
 

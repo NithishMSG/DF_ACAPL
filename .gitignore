@@ -6,3 +6,5 @@ Entry.js
 *.gguf
 *.gguf
 users.json
+test-results/
+playwright-report/

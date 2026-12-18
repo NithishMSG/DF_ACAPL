@@ -2136,3 +2136,7 @@ main.view-charts .panel-status { container-type: inline-size; }
 .login-back .login-second + .login-go { margin-top: 0; }
 .login-form .login-change { align-self: flex-end; display: block; width: fit-content; margin: 0 0 8px auto; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: #2563eb; text-decoration: underline; text-align: left; cursor: pointer; }
 .login-form .login-change:hover { color: #1e3a8a; }
+/* ---------- v97: short windows (800 px high or less): the Filters column is tightened a little, so its last button (Reset) stays inside the window and the page does not get a scroll bar ---------- */
+@media (min-width: 801px) and (max-height: 800px) {
+  .filters { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+}
