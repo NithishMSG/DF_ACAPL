@@ -63,8 +63,8 @@ function LoginForm({ onUser, onClose, notice }) {
       <label className="login-field">Password
         <input id="login-password" type="password" autoComplete="current-password" maxLength={200} disabled={wait > 0} value={password} onChange={(e) => setPassword(e.target.value)} />
       </label>
+      <button id="login-change" type="button" className="login-change" onClick={() => setChanging(true)}>Change password</button>
       <button id="login-submit" className="btn login-go" type="submit" disabled={busy || wait > 0}>{busy ? 'Checking...' : 'Log in'}</button>
-      <button id="login-change" type="button" className="btn btn-light login-go login-second login-change" onClick={() => setChanging(true)}>Change password</button>
     </form>
   );
 }

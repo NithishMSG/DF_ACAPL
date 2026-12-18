@@ -2134,4 +2134,5 @@ main.view-charts .panel-status { container-type: inline-size; }
 .admin-view .admin-table td { overflow: visible; max-width: none; white-space: nowrap; }
 .login-back .login-second { margin-bottom: 8px; }
 .login-back .login-second + .login-go { margin-top: 0; }
-.login-form .login-change, .entry .login-inline .login-second { margin-top: 8px; }
+.login-form .login-change { align-self: flex-end; display: block; width: fit-content; margin: 0 0 8px auto; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: #2563eb; text-decoration: underline; text-align: left; cursor: pointer; }
+.login-form .login-change:hover { color: #1e3a8a; }
