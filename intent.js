@@ -1,4 +1,6 @@
 // v43: "understand what the person MEANS" for the Custom tab chat.
+// v53: talking-about-the-chat words ("i meant", "i asked you to", "to this table"), "the lowest AND second lowest" (rank 1 + 2), "the least valued project" = ONE
+//      project, "add the lowest to this table" keeps what is on screen, "customer in charge" = two columns, and an ADD with nothing to add gets a help reply.
 //
 // The quick reader in ask.js is good at exact wording ("completed projects of tata expiring next month") but people text like
 // people: "hey bro can u show me whats still pending for jsw, running late", "how much is left to bill on tata",
@@ -35,6 +37,7 @@ const toRupees = (num, unit) => Number(String(num).replace(/,/g, '')) * (unit ? 
 const HELP = 'Tell me which projects you want and, if you like, which columns. For example: "customer, value and billed of tata", '
   + '"pending projects of jsw expiring next month", "how much is left to bill on projects above 1 crore", "who is handling tata", '
   + '"top 5 customers by total value". After a report you can refine it: "only completed", "add unbilled", "now for sail", "first two columns".';
+const ADD_HELP = 'I am not sure what to add. Tell me what, for example: "add the second lowest to this table", "add billed", "also SAIL" or "add the unbilled column".';
 const CHAT = [
   { re: /^(?:hi+|hello+|hey+|hii+|hola|yo|namaste|namaskar|greetings|good\s+(?:morning|afternoon|evening|day))(?:\s+(?:there|team|all|everyone|claude|assistant|bot|ai))?$/, reply: 'Hello! ' + HELP },
   { re: /^(?:thanks?|thank\s+you(?:\s+(?:so\s+much|very\s+much|a\s+lot))?|thanks\s+(?:a\s+lot|so\s+much)|many\s+thanks|great|nice|cool|awesome|perfect|good|ok(?:ay)?|okk+|k|kk|fine|alright|got\s+it|understood|hmm+|wow|super|excellent|shukriya|dhanyavaad|accha|theek\s+hai|thik\s+hai)$/,
@@ -80,10 +83,24 @@ const fixDirTypos = (t) => t.replace(new RegExp(`\\b(${ORDW}(?:\\s*(?:,|and|or|&
 const joinRanks = (t0) => { let out = fixDirTypos(t0); for (let i = 0; i < 4; i++) out = out.replace(new RegExp(`\\b(${ORDW})\\s+(${DIRW})(?:\\s+(?:order\\s+|project\\s+|po\\s+)?(?:value|amount|amt))?\\s*(?:,|and|or|&|plus)\\s*(?:the\\s+)?(${ORDW})\\s+\\2\\b`, 'g'), '$1 and $3 $2'); return out; };
 const ranksOf = (list) => [...new Set((list.match(new RegExp(ORDW, 'g')) || []).map((w) => ORD[w]))].sort((x, y) => x - y);
 const nthWord = (col) => (/^(?:billed|unbilled)$/.test(col || '') ? col : 'value');
+const LOWW = /^(?:lowest|smallest|least|minimum|min)$/;
+const SEP = '(?:\\s*(?:,|and|or|&|plus)\\s*)';
+const VALW = '(?:\\s+(?:(?:order|project|po)\\s+)*(?:value|amount|amt)s?)?';
+// "the lowest and second lowest" -> "first and second lowest"; "second lowest and the lowest" -> "second and first lowest" (a bare lowest / highest is rank 1)
+const BARE_BEFORE = new RegExp(`(?<!\\b${ORDW}\\s)\\b(?:the\\s+)?(${DIRW})\\b${VALW}${SEP}(?:the\\s+)?(${ORDW}(?:${SEP}(?:the\\s+)?${ORDW})*)\\s+(${DIRW})\\b`, 'g');
+const BARE_AFTER = new RegExp(`\\b(${ORDW}(?:${SEP}(?:the\\s+)?${ORDW})*)\\s+(${DIRW})\\b${VALW}${SEP}(?:the\\s+)?(${DIRW})\\b(?!\\s+(?:first\\b|\\d))`, 'g');
+const bareRanks = (t0, adding) => {
+  let out = t0.replace(BARE_BEFORE, (m, d1, ords, d2) => (LOWW.test(d1) === LOWW.test(d2) ? `first and ${ords} ${d2}` : m));
+  out = out.replace(BARE_AFTER, (m, ords, d1, d2) => (LOWW.test(d1) === LOWW.test(d2) ? `${ords} and first ${d1}` : m));
+  if (adding) { // "add the lowest value to this table": the lowest is rank 1 (the ranks already on screen are kept by install() below)
+    out = out.replace(new RegExp(`(?<!\\b${ORDW}\\s)\\b(?:the\\s+)?(${DIRW})((?:\\s+(?:(?:order|project|po)\\s+)*(?:value|amount|amt|billed|unbilled)s?)?)\\b(?!\\s+first\\b)`), 'first $1$2');
+  }
+  return out;
+};
 let nthSeen = null; // what the last humanize() found: { ranks, lowest }
 rule(NTH_RE,
   (m, ords, dir, col) => { const r = ranksOf(ords); const top = r[r.length - 1]; nthSeen = { ranks: r, lowest: /^(?:lowest|smallest|least|minimum|min)$/.test(dir) }; return /^(?:lowest|smallest|least|minimum|min)$/.test(dir) ? `bottom ${top} sorted by ${nthWord(col)} lowest first` : `top ${top} sorted by ${nthWord(col)} highest first`; },
-  (m, ords, dir, col) => `Only the ${ords.replace(/\s+/g, ' ')} ${dir} ${nthWord(col)} ${ranksOf(ords).length > 1 ? 'are' : 'is'} shown (the first ${ranksOf(ords).slice(-1)[0]} are read, the others are left out).`);
+  (m, ords, dir, col) => (ranksOf(ords).join() === '1' ? `Only the ${dir} ${nthWord(col)} is shown.` : `Only the ${ords.replace(/\s+/g, ' ')} ${dir} ${nthWord(col)} ${ranksOf(ords).length > 1 ? 'are' : 'is'} shown (the first ${ranksOf(ords).slice(-1)[0]} are read, the others are left out).`));
 // ---- "get me the highest order value" on its own = the single highest project ----
 rule(/^\s*(?:show\s+)?(?:the\s+)?(highest|largest|biggest|maximum|max|greatest|lowest|smallest|minimum|min)\s+(?:order\s+)?(?:value|amount|amt)s?\s*$/g, (m, w) => `which project has the ${w} value`);
 // ---- "list of managers and number of projects they are responsible for" = count per manager ----
@@ -113,6 +130,14 @@ rule(/\b(?:(?:about|going|set|likely|due)\s+to\s+(?:expire|lapse|end|run\s+out)|
 rule(/\b(?:in|within)\s+(?:the\s+next\s+|the\s+)?(?:a\s+)?(couple\s+of|few)\s+(days|weeks|months)\b|\bnext\s+(?:a\s+)?(couple\s+of|few)\s+(days|weeks|months)\b/g,
   (m, q1, u1, q2, u2) => `next ${/couple/.test(q1 || q2) ? 2 : 3} ${u1 || u2}`,
   (m, q1, u1, q2, u2) => `"${m.trim()}" was read as the next ${/couple/.test(q1 || q2) ? 2 : 3} ${u1 || u2}.`);
+
+// ---- "the least valued project", "the biggest project": a SINGULAR project means ONE project (v53). It is put at the end as "top 1 sorted by value ..." ----
+let oneSeen = null; // what the last humanize() found: { lowest }
+const ONE_PROJECT = new RegExp('\\b(?:the\\s+|a\\s+)?(?:(least|most)\\s+(?:valued|value|valuable|priced|costly|expensive)|(lowest|highest|smallest|biggest|largest|greatest|cheapest|costliest|priciest|minimum|maximum))\\s+(?:project|po|order|job)\\b(?!\\s+(?:value|amount|amt|valued)\\b)(?:\\s*(?:,|and|&|with|having|showing)\\s+)?', 'g');
+rule(ONE_PROJECT, (m, w1, w2) => { oneSeen = { lowest: /^(?:least|lowest|smallest|cheapest|minimum)$/.test(w1 || w2) }; return ''; },
+  (m, w1, w2) => `"${m.trim().replace(/\s+(?:and|with|having|showing|&|,)$/, '')}" was read as the ONE project with the ${/^(?:least|lowest|smallest|cheapest|minimum)$/.test(w1 || w2) ? 'lowest' : 'highest'} value.`);
+// "customer in charge" = the customer column and the incharge column (not a customer called "in charge")
+rule(/\b(customer|client)s?\s+(?:and\s+)?(?:the\s+)?(in\s*charge|incharge)\b/g, (m, a, b) => `${a}, incharge`);
 
 // ---- size and urgency (no fixed size exists, so these become a sort order) ----
 rule(new RegExp(`\\b(?:biggest|largest|major|big|large|high[\\s-]value|big[\\s-]ticket|heavy|top[\\s-]value)\\s+(${NOUN})\\b${NOT_FOLLOWED_BY_COLUMN}`, 'g'),
@@ -217,6 +242,11 @@ const ACK_HEAD = /^(?:(?:ok(?:ay)?|okk+|cool|nice|great|good|fine|alright|right|
 // "hi" only counts as a greeting when it is followed by punctuation or by a request word, so a customer called "Hi Tech Systems" is safe
 const GREETING_HEAD = /^(?:(?:hi+|hello+|hey+|hii+|hola|yo|namaste|namaskar|dear|good\s+(?:morning|afternoon|evening))(?:\s+(?:there|team|all|everyone|claude|assistant|bot|ai|bro|sir|madam|mam|buddy|yaar|dude|boss))?(?:[,.!:;-]+\s*|\s+(?=(?:please|can|could|would|will|show|give|tell|list|get|i|what|how|which|who|let|kindly|do|is|are)\b)))+/;
 
+// Words about the conversation itself, at the start: "i meant the lowest ...", "no, i asked you to add ...", "as i said ..."
+const META_HEAD = /^(?:(?:no|nope|nah|wrong|not\s+that|sorry|oops|wait|hold\s+on|actually|see)[\s,.!;:-]+)*(?:(?:i|we)\s+(?:just\s+|only\s+)?(?:meant|mean|said|asked(?:\s+(?:you|for))?(?:\s+to)?|told\s+you(?:\s+to)?|was\s+asking(?:\s+for)?|was\s+saying|was\s+talking\s+about)|as\s+i\s+(?:said|asked|told\s+you|meant)|what\s+i\s+(?:meant|asked(?:\s+for)?|said)\s+(?:is|was))\b[\s,:;-]*/;
+// "to this table", "in the previous report", "the above list": the report on screen
+const BACK_PHRASE = /\b(?:(?:to|into|in|on|onto|for|from)\s+)?(?:the\s+|this\s+|that\s+)?(?:same\s+|previous\s+|above\s+|last\s+|earlier\s+|current\s+|existing\s+)?(?:table|report|list)\b(?=\s|$)|\b(?:the\s+)?(?:previous|above|earlier)\s+(?:result|results|one)\b/g;
+
 // Frames: how people ask. Explicit show-words become "show" (the same as typing show); wishes become "want" (they never force a new report);
 // "can you" / "what is the" are simply taken away.
 function frames(t) {
@@ -266,6 +296,9 @@ function humanize(raw, { now = new Date() } = {}) {
   for (const c of CHAT) if (c.re.test(bare) || c.re.test(t)) return { text: '', changed: true, notes, reply: c.reply };
 
   t = t.replace(GREETING_HEAD, '').replace(ACK_HEAD, '');
+  t = t.replace(META_HEAD, ''); // "i meant ...", "i asked you to ...": words about the chat, not about the data (v53)
+  let back = false; // "... to this table", "in the previous report": it refers to the report on screen
+  t = t.replace(BACK_PHRASE, () => { back = true; return ' '; }).replace(/\s+/g, ' ');
   for (let i = 0; i < 4 && LEAD_FILL.test(t); i++) t = t.replace(LEAD_FILL, ''); // "please kindly show ...", "kindly" alone
   for (let i = 0; i < 3 && POLITE_TAIL.test(t); i++) t = t.replace(POLITE_TAIL, '');
   t = ' ' + t + ' ';
@@ -279,7 +312,10 @@ function humanize(raw, { now = new Date() } = {}) {
   t = ' ' + frames(t) + ' ';
   t = periodEnds(t, now, notes);
   t = joinRanks(t);
+  t = bareRanks(t, /^\s*(?:show\s+|want\s+)?(?:add|include|append|also|plus|put|insert)\b/.test(t));
+  if (/^\s*(?:show\s+|want\s+)?(?:please\s+)?(?:add|include|append|put|insert)\s+(?:it|that|this|them|those)\s*$/.test(t)) return { text: '', changed: true, notes, reply: ADD_HELP, back };
   nthSeen = null;
+  oneSeen = null;
   RULES.forEach(({ re, to, note }) => {
     t = t.replace(re, (...args) => {
       const m = args[0];
@@ -288,6 +324,7 @@ function humanize(raw, { now = new Date() } = {}) {
     });
   });
   const nthFound = nthSeen;
+  if (oneSeen && !nthFound) t = (t.replace(/\s+/g, ' ').trim() + ` top 1 sorted by value ${oneSeen.lowest ? 'lowest' : 'highest'} first`).trim();
   if (nthFound) { // "top 3 sorted by value highest first" goes to the END, so column words after it are not read as a grouping ("... first incharge")
     const mv = /\b(?:top|bottom)\s+\d+\s+sorted\s+by\s+\w+\s+(?:highest|lowest)\s+first\b/.exec(t);
     if (mv) t = ((t.slice(0, mv.index) + ' ' + t.slice(mv.index + mv[0].length)).replace(/\balone\b/g, ' ').replace(/\s+/g, ' ').trim() + ' ' + mv[0]).trim();
@@ -298,7 +335,7 @@ function humanize(raw, { now = new Date() } = {}) {
   if (!t) return { text: '', changed: true, notes, reply: HELP };
   const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const nth = nthFound;
-  return { text: t, changed: plain(t) !== plain(original), notes: [...new Set(notes)], reply: '', nth };
+  return { text: t, changed: plain(t) !== plain(original), notes: [...new Set(notes)], reply: '', nth, back, one: oneSeen };
 }
 
 // =====================================================================================
@@ -312,6 +349,7 @@ const KNOWN = new Set((
   + 'billed billing bill bills invoice invoiced unbilled amount amounts value values worth price cost total totals overall grand average mean count highest lowest largest biggest smallest bottom best worst sorted ordered ascending descending group grouped wise limit unit units lakh lakhs lacs crore crores thousand million thousands rupees rupee '
   + 'segment segments division description above exceeding exceeds greater lesser higher lower bigger minimum maximum equal zero blank empty missing columns column field fields soon shortly late delayed urgent critical priority open live commissioned delivered dropped scrapped '
   + 'fully completely entirely never underway ending terminated cancellation unfinished range ranging upto earliest soonest nearest nearly least first between january february march april june july august september october november december sept '
+  + 'remove removes removed removing hide hides drop drops delete deletes exclude excludes clear forget ignore meant mean means said says asked asking ask told include includes included including add adds added adding append put insert previous above earlier table tables wrong mistake sorry correct instead change changed again want wants wanted wait remember keep dont dear '
   + 'hain wale wala wali vale vala hota hote hoga hogi honge hua hue hui raha rahe rahi sabhi saare saara kuch abhi sirf bass yaar'
 ).split(/\s+/));
 const stem = (w) => w.replace(/(?:ing|ed|es|s|ly)$/, '');
@@ -430,15 +468,30 @@ function install(ask, internals = {}) {
     if (h.reply) return replyPlan(h.reply);
     const text = h.text.slice(0, 500);
     // "the second highest ..." is a new question unless it clearly continues the report on screen ("now the second highest", "of those")
-    const continues = /^\s*(?:and|also|now|then|only|same|add|append|no)\b|\b(?:of|among|from|in)\s+(?:those|these|them|the\s+(?:above|same|report))\b|\bto\s+(?:it|the\s+(?:previous|same|above)\s+\w+)\b|^\s*(?:what|how)\s+about\b|\b(?:too|as\s+well)\b/.test(normalize(raw));
+    const continues = Boolean(h.back) || /^\s*(?:and|also|now|then|only|same|add|append|include|put|insert|plus|no)\b|\b(?:of|among|from|in)\s+(?:those|these|them|the\s+(?:above|same|report))\b|\bto\s+(?:it|the\s+(?:previous|same|above)\s+\w+)\b|^\s*(?:what|how)\s+about\b|\b(?:too|as\s+well)\b/.test(normalize(raw));
     const plan = await original.call(this, text, all, now, previous, fresh || Boolean(h.nth && !continues));
     if (!plan || plan.reset) return plan;
     if (h.nth && !plan.empty && !plan.group) { // "second largest", then "add the third largest too": the ranks are collected, only those rows are shown
-      const add = continues && /\b(?:add|append|also|plus|include|too|as\s+well|together)\b/.test(normalize(raw));
+      const add = continues && /\b(?:add|append|also|plus|include|put|insert|too|as\s+well|together)\b/.test(normalize(raw));
       const oldRanks = previous && (Array.isArray(previous.ranks) ? previous.ranks : previous.sort && Array.isArray(previous.sort.ranks) ? previous.sort.ranks : null);
-      const before = add && oldRanks ? oldRanks.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 500) : [];
+      const oldSort = previous && previous.sort && typeof previous.sort === 'object' ? previous.sort : null;
+      // ranks of "lowest" and of "highest" (or of two different columns) cannot be mixed in one table
+      const sameWay = !oldSort || (oldSort.dir === (h.nth.lowest ? 'asc' : 'desc') && (!plan.sort || !plan.sort.column || oldSort.column === plan.sort.column));
+      const oldLimit = Math.round(Number(previous && previous.limit)) || 0;
+      // the table on screen is "ranks 2 and 3" (oldRanks) or "the top 1 / top 3" (limit): both count as ranks already shown
+      const shown = oldRanks && oldRanks.length ? oldRanks : oldLimit >= 1 && oldLimit <= 50 && oldSort ? Array.from({ length: oldLimit }, (x, i) => i + 1) : [];
+      const before = add && sameWay ? shown.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 500) : [];
       plan.ranks = [...new Set([...before, ...h.nth.ranks])].sort((a, b) => a - b);
       plan.limit = plan.ranks[plan.ranks.length - 1];
+      // the figure the ranks are counted by is shown too ("customer for the second lowest order value" shows the order value)
+      const rankCol = plan.sort && plan.sort.column && typeof ask.reportColumns === 'function' ? ask.reportColumns().find((c) => c.column === plan.sort.column) : null;
+      if (rankCol && !plan.defaulted && Array.isArray(plan.columns) && !plan.columns.some((c) => c.column === rankCol.column)) {
+        plan.columns = [...plan.columns, rankCol];
+        if (typeof plan.summary === 'string') plan.summary = plan.summary.replace(/^Columns: [^|]*?(?= \|)/, `Columns: ${plan.columns.map((c) => c.label).join(', ')}`);
+      }
+      if (add && !sameWay && shown.length) h.notes.push(`The ranks on screen were counted the other way (${oldSort && oldSort.dir === 'asc' ? 'lowest' : 'highest'} first), so they cannot be mixed with the ${h.nth.lowest ? 'lowest' : 'highest'}; only the ${h.nth.lowest ? 'lowest' : 'highest'} are shown.`);
+      if (plan.ranks.length > 1 && Array.isArray(plan.notes)) plan.notes = plan.notes.map((n) => n.replace(/top \d+ only/, `ranked ${plan.ranks.length > 1 ? plan.ranks.slice(0, -1).join(', ') + ' and ' + plan.ranks[plan.ranks.length - 1] : plan.ranks[0]} only`));
+      if (plan.ranks.length > 1 && typeof plan.summary === 'string') plan.summary = plan.summary.replace(/top \d+ only/, `ranked ${plan.ranks.length > 1 ? plan.ranks.slice(0, -1).join(', ') + ' and ' + plan.ranks[plan.ranks.length - 1] : plan.ranks[0]} only`);
       if (!plan.sort) plan.sort = { column: '', dir: h.nth.lowest ? 'asc' : 'desc' };
     }
     const notes = [...(h.notes || []), ...(plan.notes || [])].filter((n) => !(plan.ranks && plan.ranks.length > 1 && /^Only the .* (?:is|are) shown/.test(n)));

@@ -626,7 +626,7 @@ function findReportColumns(q, notes) {
     let end = i + first.len;
     while (true) {
       let j = end;
-      while (j < tokens.length && COL_JOINERS.has(tokens[j])) j++;
+      while (j < tokens.length && (COL_JOINERS.has(tokens[j]) || (j > end && tokens[j] === 'the'))) j++; // v53: "customer and the order value"
       if (j === end) break;
       const nxt = termAt(j);
       if (!nxt) break;
@@ -831,6 +831,27 @@ function aiPrompt(all, now, context = '') {
     'Form: {"columns":["customer","value"],"all_columns":false,"customers":[],"managers":[],"job_codes":[],"years":[],"statuses":[],"amount_column":"","amount_min":0,"amount_max":0,"due_from":"","due_to":"","sort_by":"value","sort_desc":true,"top":5,"group_by":"customer"}',
     ...extras.examples,
   ].join('\n');
+}
+
+// v53: the local AI sometimes INVENTS a filter nobody asked for (a customer name taken from its own memory of the list, or "today" as a date).
+// A name, a year, an amount or a date from the AI is accepted only when the typed question has something that points to it.
+const NAME_SKIP = new Set(['the', 'and', 'for', 'ltd', 'pvt', 'limited', 'private', 'india', 'company', 'with', 'from', 'all', 'show', 'give', 'get', 'list', 'table', 'report', 'project', 'projects', 'customer', 'customers', 'manager', 'managers', 'incharge', 'order', 'value']);
+function nameInQuestion(name, qWords) {
+  const words = String(name).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !NAME_SKIP.has(w));
+  if (!words.length) return false;
+  return words.some((w) => qWords.some((q) => q === w || (w.length >= 4 && q.length >= 3 && (w.startsWith(q) || q.startsWith(w) || distance(q, w, w.length >= 8 ? 2 : 1) <= (w.length >= 8 ? 2 : 1)))));
+}
+function guardAiForm(form, question) {
+  const q = String(question || '').toLowerCase();
+  const qWords = q.split(/[^a-z0-9]+/).filter(Boolean);
+  const dropped = [];
+  const keepNames = (list, kind) => list.filter((n) => { if (nameInQuestion(n, qWords)) return true; dropped.push(`${kind} "${n}"`); return false; });
+  const out = { ...form, customers: keepNames(form.customers, 'customer'), managers: keepNames(form.managers, 'project manager'), jobCodes: form.jobCodes.filter((n) => { if (q.replace(/[^a-z0-9]/g, '').includes(String(n).toLowerCase().replace(/[^a-z0-9]/g, '')) || nameInQuestion(n, qWords)) return true; dropped.push(`job code "${n}"`); return false; }) };
+  const dateWords = /\b(today|tomorrow|yesterday|tonight|week|weeks|month|months|year|years|day|days|quarter|fy|expir\w*|expiry|due|overdue|late|delayed|lapsed|deadline|before|after|until|till|since|between|by|from|to|jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*|20\d\d|\d{1,2}[-/.]\d{1,2})\b/;
+  if ((out.dueFrom || out.dueTo) && !dateWords.test(q)) { out.dueFrom = ''; out.dueTo = ''; dropped.push('due date'); }
+  if (out.years.length && !/\b(?:20\d\d|\d{2}-\d{2}|year|years|fy|financial|fiscal|this year|last year)\b/.test(q)) { out.years = []; dropped.push('year'); }
+  if ((out.amountMin || out.amountMax) && !/\d|lakh|lac|crore|thousand|million|hundred|above|below|over|under|between|more than|less than|at least|at most/.test(q)) { out.amountMin = 0; out.amountMax = 0; out.amountColumn = ''; dropped.push('amount'); }
+  return { form: out, dropped };
 }
 
 // Asks Ollama. Returns { ok: true, form } or { ok: false, note } (the note says what to do).
@@ -1162,8 +1183,10 @@ async function planByAi(text, all, now, context = '') {
   const ai = aiSettings();
   const answer = await askOllama(text, all, now, context);
   if (!answer.ok) return { ok: false, note: answer.note };
-  const form = cleanForm(answer.form);
+  const guarded = guardAiForm(cleanForm(answer.form), text);
+  const form = guarded.form;
   const plan = reportPlan(formToSentence(form), all, now); // the same checks as a typed question
+  if (guarded.dropped.length) plan.notes = [...(plan.notes || []), `The local AI added ${guarded.dropped.join(', ')}, which you did not ask for, so it was left out.`];
   const asked = [...form.customers, ...form.managers, ...form.jobCodes];
   const found = ['customer', 'incharge', 'acaRef'].some((k) => (plan.filters[k] || []).length);
   if (asked.length && !found) {
