@@ -1281,3 +1281,9 @@ function warmUp() {
 module.exports = { askToFilters, parseByRules, reportPlan, reportPlanSmart, reportColumns, warmUp, columnAt, skillEnv, checkSkills, aiPrompt };
 // v43: everyday-wording reader (intent.js). Delete this line to switch it off.
 require('./intent').install(module.exports, { reportPlan, planByAi, aiSettings, cleanPrevious, describe, emptyFilters });
+
+
+
+
+
+
