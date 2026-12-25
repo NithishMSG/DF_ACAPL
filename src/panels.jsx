@@ -2,8 +2,11 @@
 // Projects by Segment (bars), Project Managers (stacked bars) and Top Customers (bars).
 // Click a bar or a slice to filter the whole page by it; click it again to remove the filter.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { titleCase, tidyStatus, plain, inr, shortInr, formatValue } from './util';
 import * as kit from './chartkit';
+import Table from './table';
+import Details from './details';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SKIP_STATUSES = ['completed', 'order cancelled'];
@@ -519,6 +522,46 @@ function ProjectList({ settings, rows, label, shaded }) {
   );
 }
 
+// v142: the projects of the opened segment, as the SAME table as the Projects tab (sorting, Total row, long text in a bubble).
+// Clicking a row opens that project's details (the same Details box as the Projects tab) in a popup.
+const NO_WORDS = [];
+// v155: the popup carries its own layout (inline styles + this small style sheet), so it is ALWAYS in the middle of the screen,
+// whatever version of style.css is in use.
+const POP_STYLE = { position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, boxSizing: 'border-box', background: 'rgba(15, 23, 42, 0.45)' };
+const BOX_STYLE = { width: 'min(460px, 100%)', height: 'min(80vh, 680px)', display: 'flex' };
+const SEG_CSS = '.seg-table{position:relative;flex:1 1 auto;height:100%;min-height:140px;min-width:0;display:flex;flex-direction:column}'
+  + '.seg-table .table-wrap{height:100%;flex:1 1 auto;min-height:0;animation:none}'
+  + '.seg-pop-box .details{width:100%;height:100%;max-width:100%;min-width:0;margin:0;box-shadow:0 18px 48px rgba(15,23,42,.45);animation:none}';
+function SegmentTable({ settings, rows, onEdit, canEdit }) {
+  const [row, setRow] = useState(null);
+  const totals = useMemo(() => { // the Total row adds up the projects listed here
+    const out = {};
+    settings.listColumns.filter((c) => c.type === 'money').forEach((c) => { out[c.column] = rows.reduce((s, r) => s + (Number(r[c.column]) || 0), 0); });
+    return out;
+  }, [rows, settings]);
+  useEffect(() => { setRow(null); }, [rows]);
+  useEffect(() => {
+    if (!row) return undefined;
+    const esc = (e) => { if (e.key === 'Escape') setRow(null); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [row]);
+  return (
+    <>
+      <style>{SEG_CSS}</style>
+      <div className="seg-table">
+        <Table settings={settings} rows={rows} totals={totals} words={NO_WORDS} loading={false} selected={row} onSelect={setRow} />
+      </div>
+      {row && createPortal( // drawn straight in <body>, so the card's animation cannot shift the popup
+        <div className="seg-pop" style={POP_STYLE} onMouseDown={(e) => { if (e.target === e.currentTarget) setRow(null); }}>
+          <div className="seg-pop-box" style={BOX_STYLE} role="dialog" aria-modal="true" aria-label="Project details">
+            <Details settings={settings} row={row} onClose={() => setRow(null)} onEdit={(info) => { setRow(null); if (onEdit) onEdit(info); }} canEdit={canEdit} />
+          </div>
+        </div>, document.body)}
+    </>
+  );
+}
+
 // The segment results fade in once the bar has finished sliding.
 function FadeIn({ children }) {
   const box = useRef(null);
@@ -624,7 +667,7 @@ function Months({ settings, rows }) {
 // ---------- the board ----------
 // Three cards: Monthly Manager Performance (top left), Projects by Segment (below it, same width, standing bars) and
 // PO Expiry (the whole right-hand column, a vertical list of the 12 months). The places are set by style.css (v31).
-export default function Panels({ settings, data, selected, filters, options, update }) {
+export default function Panels({ settings, data, selected, filters, options, update, onEdit, canEdit }) {
   const segmentColumn = ((settings.listColumns || []).find((c) => plain(c.column) === 'segment') || {}).column || 'Segment';
   const names = { value: settings.totalColumn };
 
@@ -705,7 +748,7 @@ export default function Panels({ settings, data, selected, filters, options, upd
         )}>
         {picked ? (
           <div style={{ display: 'flex', gap: 12, flex: '1 1 auto', height: '100%', minHeight: 0, overflow: 'hidden' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', width: 210, flex: 'none', minHeight: 140 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', width: 130, flex: 'none', minHeight: 140 }}>
               <VBar key="one" slideFrom={openSegment.from} onArrived={() => setArrived(true)} max={segmentItems.length ? segmentItems[0].v : undefined} items={[{ label: picked.label, v: segmentBy === 'value' ? picked.value : picked.n }]} color={NAVY} money={segmentBy === 'value'}
                 total={segmentAll.reduce((s, x) => s + (segmentBy === 'value' ? x.value : x.n), 0)}
                 onPick={() => setOpenSegment(null)} hint="Click to see all segments" aria={'Projects in ' + picked.label} />
@@ -713,7 +756,7 @@ export default function Panels({ settings, data, selected, filters, options, upd
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0 }}>
               {arrived && (
                 <FadeIn key={picked.label}>
-                  {pickedRows.length ? <ProjectList settings={settings} rows={pickedRows} label={'Projects in ' + picked.label} /> : none('None of the loaded projects are in this segment.')}
+                  {pickedRows.length ? <SegmentTable settings={settings} rows={pickedRows} onEdit={onEdit} canEdit={canEdit} /> : none('None of the loaded projects are in this segment.')}
                 </FadeIn>
               )}
             </div>

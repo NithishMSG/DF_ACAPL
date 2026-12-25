@@ -183,10 +183,30 @@ function saveWithDialog(blob, suggested) {
   });
 }
 
+// v100: progress fill inside the Download button. The server does not report how far it is, so the bar
+// creeps towards 90% while the file is prepared and jumps to 100% when the file has arrived.
+function startProgress(button) {
+  let percent = 8;
+  const draw = () => button.style.setProperty('--dl', percent + '%');
+  draw();
+  button.classList.add('dl-progress');
+  const timer = setInterval(() => { percent += (90 - percent) * 0.12; draw(); }, 200);
+  return async (success) => {
+    clearInterval(timer);
+    if (success) { // let the full bar be seen for a moment
+      percent = 100; draw();
+      await new Promise((done) => setTimeout(done, 500));
+    }
+    button.classList.remove('dl-progress');
+    button.style.removeProperty('--dl');
+  };
+}
+
 export async function downloadExcel(url, fetchOptions, fallbackName, button, showError) {
   button.disabled = true;
   button.classList.add('busy'); // the icon bobs up and down while the file is being prepared
   showError('');
+  const endProgress = startProgress(button);
   let blob = null;
   let name = fallbackName;
   let exportId = ''; // the server's number for this download; sent back once the file is really saved (the activity log)
@@ -206,6 +226,7 @@ export async function downloadExcel(url, fetchOptions, fallbackName, button, sho
   } catch (err) {
     showError('Could not download: ' + err.message);
   } finally {
+    await endProgress(!!blob);
     button.disabled = false;
     button.classList.remove('busy');
   }

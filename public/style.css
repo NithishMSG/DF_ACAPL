@@ -2140,3 +2140,63 @@ main.view-charts .panel-status { container-type: inline-size; }
 @media (min-width: 801px) and (max-height: 800px) {
   .filters { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
 }
+/* ---------- v98: header tabs "pill glide": one solid pill slides to the tab you click ----------
+   Uses CSS anchor positioning (current Chrome / Edge). Older browsers skip this block and keep the old tabs. */
+@supports (anchor-name: --a) and (width: anchor-size(width)) {
+  .sticky-top .tabs .tab-buttons {
+    position: relative; isolation: isolate; width: fit-content; max-width: 100%;
+    padding: 4px; border-radius: 999px; background: #e3e9f6;
+  }
+  .sticky-top .tabs .tab { border-radius: 999px; }
+  .sticky-top .tabs .tab.active { anchor-name: --active-tab; background: transparent !important; color: #ffffff !important; box-shadow: none; }
+  .sticky-top .tabs .tab.active .tab-icon { stroke: var(--brand-orange-soft); }
+  .sticky-top .tabs .tab-buttons::after {
+    content: ''; position: absolute; z-index: -1; pointer-events: none;
+    position-anchor: --active-tab;
+    left: anchor(left, 0px); top: anchor(top, 0px);
+    width: anchor-size(width, 0px); height: anchor-size(height, 0px);
+    border-radius: 999px; background: #232e6c; box-shadow: 0 3px 8px rgba(35, 46, 108, 0.3);
+    transition: left 0.35s cubic-bezier(0.34, 1.3, 0.64, 1), width 0.35s cubic-bezier(0.34, 1.3, 0.64, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) { .sticky-top .tabs .tab-buttons::after { transition: none !important; } }
+
+/* ---------- v99: search "press to expand": a round search button that opens into the box when pressed ----------
+   It stays open while you are typing or while it holds text. */
+.search-row .table-search {
+  width: 40px; min-width: 0; max-width: 100%; border-radius: 999px; cursor: pointer;
+  transition: width 0.35s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.search-row .table-search:placeholder-shown:not(:focus) { padding-right: 0; color: transparent; }
+.search-row .table-search:placeholder-shown:not(:focus)::placeholder { color: transparent; }
+.search-row .table-search:focus,
+.search-row .table-search:not(:placeholder-shown) { width: 100%; cursor: text; }
+@media (prefers-reduced-motion: reduce) { .search-row .table-search { transition: none; } }
+
+/* ---------- v100: progress fill inside a Download button while the file is prepared (see download.js) ---------- */
+.btn.dl-progress, .btn.dl-progress:disabled {
+  opacity: 1; cursor: progress;
+  background-image: linear-gradient(#16a34a, #16a34a) !important;
+  background-repeat: no-repeat !important; background-position: left center !important;
+  background-size: var(--dl, 0%) 100% !important;
+  transition: background-size 0.3s ease;
+}
+.btn.dl-progress > * { position: relative; }
+.btn-light.dl-progress { color: #0f172a; }
+@media (prefers-reduced-motion: reduce) { .btn.dl-progress { transition: none; } }
+
+/* ---------- v142: Charts tab, Projects by Segment: the opened segment is listed as the Projects-tab table; a clicked row opens a details popup ---------- */
+.seg-table { position: relative; flex: 1 1 auto; height: 100%; min-height: 140px; min-width: 0; display: flex; flex-direction: column; }
+.seg-table .table-wrap { height: 100%; flex: 1 1 auto; min-height: 0; animation: none; }
+
+/* ---------- v154: segment table + project details side by side, inside the Segment card ---------- */
+.seg-table { flex-direction: row; gap: 12px; overflow: hidden; }
+.seg-table > .table-wrap { min-width: 0; }
+.seg-side { flex: 0 0 clamp(240px, 44%, 340px); min-width: 0; min-height: 0; display: flex; }
+.seg-side .details { width: 100%; height: 100%; max-width: 100%; animation: none; }
+.seg-table.open #projects { min-width: 560px; } /* the narrower table scrolls sideways instead of squashing its columns */
+.seg-layout:has(.seg-table.open) > .seg-bar { display: none !important; } /* the single bar makes room while details are open */
+@media (max-width: 700px) {
+  .seg-table.open > .table-wrap { display: none; }
+  .seg-side { flex: 1 1 auto; }
+}
