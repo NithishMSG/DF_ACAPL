@@ -2184,3 +2184,94 @@ main.view-charts .panel-status { container-type: inline-size; }
 .btn.dl-progress > * { position: relative; }
 .btn-light.dl-progress { color: #0f172a; }
 @media (prefers-reduced-motion: reduce) { .btn.dl-progress { transition: none; } }
+/* =====================================================================================================================
+   v100+: HOME page (a banner and one block for each tab) and the Filters column sliding in with its tab.
+   Paste this at the very bottom of public\style.css.
+   ===================================================================================================================== */
+.home { position: relative; z-index: 1; height: calc(100vh - var(--top-h, 135px)); height: calc(100dvh - var(--top-h, 135px)); overflow-y: auto; }
+.home-inner { max-width: 1240px; margin: 0 auto; padding: 24px 28px 28px; }
+
+/* Banner */
+.home-hero {
+  position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); align-items: center; gap: 12px;
+  padding: 34px 44px; border-radius: 16px; color: #ffffff;
+  background:
+    radial-gradient(circle at 78% 30%, rgba(125, 160, 255, 0.35), transparent 55%),
+    linear-gradient(120deg, #1b2458 0%, #232e6c 40%, #2d4bb0 100%);
+  box-shadow: 0 10px 30px -14px rgba(27, 36, 88, 0.6);
+}
+.home-hero::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1.4px); background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 35%, #000 100%); mask-image: linear-gradient(90deg, transparent 35%, #000 100%);
+}
+.home-hero-text { position: relative; }
+.home-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 5px 13px; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.home-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #f7a038; }
+.home-hero h2 { margin: 16px 0 10px; font-size: clamp(30px, 3.4vw, 46px); line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; color: #ffffff; }
+.home-hero p { margin: 0 0 22px; max-width: 470px; font-size: 14.5px; line-height: 1.55; color: #dbe6ff; }
+.home-cta {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: 0; border-radius: 9px;
+  background: #ffffff; color: #232e6c; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.home-cta:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28); }
+.home-cta:focus-visible, .home-card:focus-visible { outline: 3px solid #f7a038; outline-offset: 3px; }
+.home-cta svg, .home-open svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.18s ease; }
+.home-cta:hover svg { transform: translateX(3px); }
+.home-art { position: relative; width: 100%; max-width: 380px; height: auto; justify-self: end; }
+
+/* Heading above the blocks */
+.home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 30px 0 14px; scroll-margin-top: 12px; }
+.home-head h3 { margin: 0; padding: 0; border: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; color: #0f172a; }
+.home-head p { margin: 4px 0 0; font-size: 13px; color: #64748b; }
+.home-count { padding: 4px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background: #ffffff; font-size: 12px; font-weight: 600; color: #475569; }
+
+/* The blocks */
+.home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.home-card {
+  --tone: #1d4ed8; --tint: #e6edff;
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 200px; padding: 20px 20px 18px;
+  text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px -12px rgba(15, 23, 42, 0.2);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.home-card:hover { transform: translateY(-4px); border-color: var(--tone); box-shadow: 0 16px 30px -16px rgba(15, 23, 42, 0.38); }
+.home-card:active { transform: translateY(-1px); }
+.tone-blue { --tone: #1d4ed8; --tint: #e6edff; }
+.tone-orange { --tone: #c2410c; --tint: #ffedd5; }
+.tone-green { --tone: #15803d; --tint: #dcf3e5; }
+.tone-violet { --tone: #6d28d9; --tint: #ede9fe; }
+.home-ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--tone); background: var(--tint); }
+.home-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.home-card h4 { margin: 8px 0 0; font-size: 17px; font-weight: 700; color: #0f172a; }
+.home-card p { flex: 1 1 auto; margin: 0; font-size: 13px; line-height: 1.55; color: #64748b; }
+.home-open { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13.5px; font-weight: 700; color: var(--tone); }
+.home-card:hover .home-open svg { transform: translateX(4px); }
+.home-lock { position: absolute; top: 18px; right: 18px; padding: 2px 9px; border-radius: 999px; background: #fff7ed; color: #9a3412; font-size: 11px; font-weight: 700; }
+
+.home-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 12.5px; color: #64748b; }
+
+@media (max-width: 1100px) {
+  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-hero { grid-template-columns: 1fr; padding: 28px 28px; }
+  .home-art { display: none; }
+}
+@media (max-width: 600px) {
+  .home-inner { padding: 16px 14px 20px; }
+  .home-grid { grid-template-columns: 1fr; }
+  .home-card { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-card, .home-cta, .home-cta svg, .home-open svg { transition: none; }
+  .home-card:hover, .home-cta:hover { transform: none; }
+}
+
+/* The Filters column slides in from the left each time Projects or Charts is opened (it is not on Home, Entry or Custom).
+   If you hid it with the « button, it opens as the thin bar, as before. */
+@keyframes filters-in { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
+.page:not(.hidden) > .filters { animation: filters-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@media (prefers-reduced-motion: reduce) { .page:not(.hidden) > .filters { animation: none; } }
