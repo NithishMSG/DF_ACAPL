@@ -256,7 +256,7 @@ export default function ProjectsView({ settings, active, view, dataVersion, onEd
         {view === 'charts' && (
           <>
             {error && <p id="status" role="status" className="error">{error}</p>}
-            {chartData ? <Panels settings={settings} data={chartData} selected={selected} filters={filters} options={options} update={update} />
+            {chartData ? <Panels settings={settings} data={chartData} selected={selected} filters={filters} options={options} update={update} onEdit={onEdit} canEdit={canEdit} />
               : <p className="cx-empty" role="status">Loading the charts...</p>}
           </>
         )}
