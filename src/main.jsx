@@ -1,8 +1,9 @@
-// The starting point of the React app: header, tabs, and the three screens.
+// The starting point of the React app: header, tabs, and the screens (Home, Projects / Charts, Entry, Custom, Admin).
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getJSON, postJSON, session, canWrite } from './util';
 import LoginMenu from './login';
+import HomeView from './home';
 import ProjectsView from './projects';
 import EntryView from './entry';
 import CustomView from './custom';
@@ -21,9 +22,10 @@ function Clock() {
   );
 }
 
-const TABS = [['projects', 'Projects'], ['charts', 'Charts'], ['entry', 'Entry'], ['custom', 'Custom']];
+const TABS = [['home', 'Home'], ['projects', 'Projects'], ['charts', 'Charts'], ['entry', 'Entry'], ['custom', 'Custom']];
 // A small line icon in front of each tab name (the tab's accessible name stays the plain word).
 const TAB_ICONS = {
+  home: ['M4 11l8-7 8 7', 'M6 10v10h12V10', 'M10 20v-6h4v6'],
   projects: ['M4 5h16v14H4z', 'M4 10h16', 'M10 5v14'],
   charts: ['M5 20V10', 'M12 20V4', 'M19 20v-7'],
   entry: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
@@ -36,7 +38,7 @@ const TabIcon = ({ name }) => (
 function App() {
   const [settings, setSettings] = useState(null);
   const [problem, setProblem] = useState('');
-  const [tab, setTab] = useState('projects');
+  const [tab, setTab] = useState('home'); // the app opens on the Home page (blocks for every tab)
   const [dataVersion, setDataVersion] = useState(0); // goes up after Entry changes: the table reloads
   const [pendingEdit, setPendingEdit] = useState(null); // the project to open in Entry ("Edit" button)
   const [user, setUser] = useState(null); // the signed-in person { id, name, role }, or null (read and export only)
@@ -70,7 +72,7 @@ function App() {
     }).catch(() => {});
   }, [tab]);
   // Logged out, or no longer an admin: leave the Admin screen.
-  useEffect(() => { if (tab === 'admin' && !isAdmin) setTab('projects'); }, [tab, isAdmin]);
+  useEffect(() => { if (tab === 'admin' && !isAdmin) setTab('home'); }, [tab, isAdmin]);
   const onUser = useCallback((u) => { setUser(u); setNotice(''); }, []);
   const logout = useCallback(async () => {
     try { await postJSON('/api/logout', {}); } catch (err) { /* logging out of this page is what matters */ }
@@ -94,8 +96,8 @@ function App() {
     <>
       <div className="sticky-top" ref={top}>
         <header className="top">
-          <div className="brand" role="button" tabIndex={0} title="Go to Projects" style={{ cursor: 'pointer' }} onClick={() => setTab('projects')}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab('projects'); } }}>
+          <div className="brand" role="button" tabIndex={0} title="Go to Home" style={{ cursor: 'pointer' }} onClick={() => setTab('home')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab('home'); } }}>
             <img src="app-logo-sm.svg" alt="Adarsha logo" className="logo" width="44" height="44" />
             <div className="brand-text" style={{ marginLeft: -16 }}>{/* gap between the logo and "Insight": a number closer to 0 = wider */}
               <h2 className="page-title">Adarsha Insight</h2>
@@ -123,7 +125,9 @@ function App() {
       {!settings && <p className={'boot' + (problem ? ' error' : '')} role="status">{problem || 'Loading...'}</p>}
       {settings && (
         <>
-          {/* All three stay in place (only hidden), so filters, the form and the chat are kept when you switch tabs */}
+          {/* All screens stay in place (only hidden), so filters, the form and the chat are kept when you switch tabs.
+              Home has no Filters column: it belongs to Projects and Charts and comes in together with them. */}
+          <HomeView active={tab === 'home'} user={user} canEdit={canEdit} onOpen={setTab} />
           <ProjectsView settings={settings} active={tab === 'projects' || tab === 'charts'} view={tab === 'charts' ? 'charts' : 'projects'} dataVersion={dataVersion} onEdit={edit} canEdit={canEdit} />
           <EntryView settings={settings} active={tab === 'entry'} user={user} notice={notice} onLogin={() => setLoginOpen(true)} onLogout={logout} onChanged={changed} pending={pendingEdit} onPendingDone={pendingDone} />
           <CustomView active={tab === 'custom'} />
